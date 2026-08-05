@@ -10,6 +10,7 @@ import { useEffect } from 'react';
 import { setPageTitle } from './store/headerSlice';
 import { pageRoutes } from './routes';
 import Clock from './components/Clock';
+import BuildTimestamp from './components/BuildTimestamp';
 
 function App() {
   const nowShow = useSelector((state) => state.header.title);
@@ -58,6 +59,7 @@ function App() {
         </div>
 
       </div>
+      <BuildTimestamp />
     </>
   );
 }
