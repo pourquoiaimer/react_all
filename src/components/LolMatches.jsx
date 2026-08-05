@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
 
 // --- Constants ---
+const SCHEDULE_URL = import.meta.env.DEV
+    ? 'https://api.pandascore.co/lol/matches/upcoming?page=1&per_page=50'
+    : '/lol-schedule.json';
 const PANDA_API_KEY = 'P-uIB26HrCDdiZZUtTorxZoRRC9AeskxtplRV083QwHXZRdDWmE';
-const API_URL = 'https://api.pandascore.co/lol/matches/upcoming?page=1&per_page=50';
 
 // International leagues (hardcoded for filtering)
 const INTERNATIONAL_LEAGUES = ['MSI', 'Worlds', 'First Stand'];
@@ -46,9 +48,10 @@ const LolMatches = () => {
         const fetchMatches = async () => {
             setLoading(true);
             try {
-                const response = await fetch(API_URL, {
-                    headers: { 'Authorization': `Bearer ${PANDA_API_KEY}` }
-                });
+                const headers = import.meta.env.DEV
+                    ? { 'Authorization': `Bearer ${PANDA_API_KEY}` }
+                    : {};
+                const response = await fetch(SCHEDULE_URL, { headers });
                 if (!response.ok) throw new Error(`API 請求失敗 (${response.status})，請檢查網路`);
                 
                 const data = await response.json();
