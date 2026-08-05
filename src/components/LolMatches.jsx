@@ -95,7 +95,24 @@ const LolMatches = () => {
 
     // --- Render Logic ---
     if (loading) return <div style={styles.message}>載入賽程中...</div>;
-    if (error) return <div style={styles.message}>{error.message}</div>;
+    if (error) {
+        const isCors = error.message && error.message.includes('CORS');
+        return (
+            <div style={styles.container}>
+                <h2 style={styles.title}>LoL 主要賽事</h2>
+                <div style={styles.errorBox}>
+                    <p style={styles.errorTitle}>⚠️ 資料載入失敗</p>
+                    <p style={styles.errorText}>{error.message}</p>
+                    {isCors && (
+                        <p style={styles.errorHint}>
+                            這是瀏覽器安全限制（CORS）導致的。<br/>
+                            請直接訪問 <a href="https://lolesports.com/schedule?leagues=lck,lpl,lcp,msi,worlds,first_stand" target="_blank" rel="noopener noreferrer" style={styles.link}>lolesports.com</a> 查看賽程。
+                        </p>
+                    )}
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div style={styles.container}>
@@ -120,17 +137,32 @@ const LolMatches = () => {
 
             {displayMatches.length > 0 ? (
                 <div style={styles.listContainer}>
-                    {displayMatches.map(event => {
-                        const { teams, strategy } = event.match;
-                        const [team1, team2] = teams;
+                    {displayMatches.map((event, idx) => {
+                        // --- Defensive checks: skip malformed events gracefully ---
+                        if (!event || !event.match || !Array.isArray(event.match.teams)) {
+                            console.warn('[LolMatches] Skipping malformed event at index', idx, event);
+                            return null;
+                        }
+                        const match = event.match;
+                        const teams = match.teams;
+                        if (teams.length < 2) {
+                            console.warn('[LolMatches] Skipping match with <2 teams:', match);
+                            return null;
+                        }
+                        const team1 = teams[0];
+                        const team2 = teams[1];
+                        const matchId = match.id || event.id || `fallback-${idx}`;
+                        const strategy = match.strategy || {};
 
                         let matchState;
                         if (event.state === 'completed') {
+                            const s1 = team1.result?.gameWins ?? '-';
+                            const s2 = team2.result?.gameWins ?? '-';
                             matchState = (
                                 <div style={styles.scoreBox}>
-                                    <span>{team1.result.gameWins}</span>
+                                    <span>{s1}</span>
                                     <span>-</span>
-                                    <span>{team2.result.gameWins}</span>
+                                    <span>{s2}</span>
                                 </div>
                             );
                         } else if (event.state === 'inProgress') {
@@ -140,31 +172,35 @@ const LolMatches = () => {
                         }
 
                         const matchDate = new Date(event.startTime);
-                        const dateStr = matchDate.toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' });
-                        const timeStr = matchDate.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
+                        const dateStr = isNaN(matchDate.getTime())
+                            ? '--/--'
+                            : matchDate.toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' });
+                        const timeStr = isNaN(matchDate.getTime())
+                            ? '--:--'
+                            : matchDate.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
 
                         return (
-                            <div key={event.match.id} style={styles.matchCard}>
+                            <div key={matchId} style={styles.matchCard}>
                                 <div style={styles.timeInfo}>
                                     <div style={styles.date}>{dateStr}</div>
                                     <div style={styles.time}>{timeStr}</div>
-                                    <span style={styles.leagueBadge}>{event.league.name}</span>
+                                    <span style={styles.leagueBadge}>{event.league?.name || '未知'}</span>
                                 </div>
 
                                 <div style={styles.matchup}>
                                     <div style={{...styles.team, justifyContent: 'flex-end'}}>
-                                        <span style={styles.teamName}>{team1.code}</span>
-                                        <TeamImage src={team1.image} alt={team1.code} style={styles.teamLogo} />
+                                        <span style={styles.teamName}>{team1.code || 'T1'}</span>
+                                        <TeamImage src={team1.image} alt={team1.code || 'team1'} style={styles.teamLogo} />
                                     </div>
                                     {matchState}
                                     <div style={{...styles.team, justifyContent: 'flex-start'}}>
-                                        <TeamImage src={team2.image} alt={team2.code} style={styles.teamLogo} />
-                                        <span style={styles.teamName}>{team2.code}</span>
+                                        <TeamImage src={team2.image} alt={team2.code || 'team2'} style={styles.teamLogo} />
+                                        <span style={styles.teamName}>{team2.code || 'T2'}</span>
                                     </div>
                                 </div>
                                 
                                 <div style={styles.metaInfo}>
-                                    <div style={styles.boTag}>BO{strategy.count}</div>
+                                    <div style={styles.boTag}>BO{strategy.count || '?'}</div>
                                 </div>
                             </div>
                         );
@@ -238,7 +274,38 @@ const styles = {
     inProgress: { color: '#d93025', fontWeight: 'bold', fontSize: '16px', width: '80px', textAlign: 'center' },
     vs: { color: '#999', fontSize: '12px', fontWeight: 'bold', width: '80px', textAlign: 'center' },
     metaInfo: { display: 'flex', justifyContent: 'flex-end' },
-    boTag: { fontSize: '12px', color: '#0070f3', fontWeight: 'bold', border: '1px solid #0070f3', padding: '3px 7px', borderRadius: '4px' }
+    boTag: { fontSize: '12px', color: '#0070f3', fontWeight: 'bold', border: '1px solid #0070f3', padding: '3px 7px', borderRadius: '4px' },
+    // Error display styles
+    errorBox: {
+        maxWidth: '600px',
+        margin: '40px auto',
+        padding: '24px',
+        backgroundColor: '#fff3cd',
+        border: '1px solid #ffc107',
+        borderRadius: '12px',
+        textAlign: 'center',
+    },
+    errorTitle: {
+        fontSize: '1.2rem',
+        fontWeight: 'bold',
+        color: '#856404',
+        marginBottom: '12px',
+    },
+    errorText: {
+        color: '#856404',
+        fontSize: '1rem',
+        marginBottom: '16px',
+        wordBreak: 'break-word',
+    },
+    errorHint: {
+        color: '#856404',
+        fontSize: '0.9rem',
+        lineHeight: 1.6,
+    },
+    link: {
+        color: '#0070f3',
+        textDecoration: 'underline',
+    },
 };
 
 export default LolMatches;
