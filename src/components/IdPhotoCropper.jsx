@@ -1,5 +1,5 @@
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Cropper from 'react-cropper';
 import 'cropperjs/dist/cropper.css';
 import { removeBackground } from '@imgly/background-removal';
@@ -73,33 +73,249 @@ const cropperStyle = `
   }
 `;
 
-const hkPassportSpec = {
-  name: '香港特區護照 (40mm x 50mm)',
-  aspectRatio: 4 / 5,
-  outputWidth: 1280,
-  outputHeight: 1600,
-  outputMimeType: 'image/jpeg',
-  outputExtension: 'jpg',
+const ID_PHOTO_REGIONS = {
+  tw: {
+    label: '台灣證件照',
+    specs: {
+      tw_2inch_head: {
+        id: 'tw_2inch_head',
+        name: '兩吋大頭照 — 身分證／護照／台胞證 (35mm × 45mm)',
+        shortName: '兩吋大頭照',
+        widthMm: 35,
+        heightMm: 45,
+        aspectRatio: 35 / 45,
+        guides: {
+          topRatio: 4 / 45,
+          chinMinRatio: 36 / 45,
+          chinIdealRatio: 38 / 45,
+          chinMaxRatio: 40 / 45,
+          eyeRatio: 20 / 45,
+        },
+        chinDesc: '頭頂至下巴 3.2–3.6 cm',
+        sheetCols: 4,
+        sheetRows: 2,
+        sheetLandscape: true,
+        filePrefix: 'id_photo_tw_2inch_head',
+      },
+      tw_2inch_half: {
+        id: 'tw_2inch_half',
+        name: '兩吋半身照 — 健保卡／履歷／學生證 (42mm × 47mm)',
+        shortName: '兩吋半身照',
+        widthMm: 42,
+        heightMm: 47,
+        aspectRatio: 42 / 47,
+        guides: {
+          topRatio: 5 / 47,
+          chinMinRatio: 30 / 47,
+          chinIdealRatio: 32.5 / 47,
+          chinMaxRatio: 35 / 47,
+          eyeRatio: 18.5 / 47,
+        },
+        chinDesc: '頭頂至下巴 2.5–3.0 cm',
+        sheetCols: 3,
+        sheetRows: 2,
+        sheetLandscape: true,
+        filePrefix: 'id_photo_tw_2inch_half',
+      },
+      tw_1inch: {
+        id: 'tw_1inch',
+        name: '一吋證件照 — 駕照／體檢表 (28mm × 35mm)',
+        shortName: '一吋證件照',
+        widthMm: 28,
+        heightMm: 35,
+        aspectRatio: 28 / 35,
+        guides: {
+          topRatio: 3.5 / 35,
+          chinMinRatio: 25.5 / 35,
+          chinIdealRatio: 27.5 / 35,
+          chinMaxRatio: 29.5 / 35,
+          eyeRatio: 15.5 / 35,
+        },
+        chinDesc: '頭頂至下巴 2.2–2.6 cm',
+        sheetCols: 5,
+        sheetRows: 2,
+        sheetLandscape: true,
+        filePrefix: 'id_photo_tw_1inch',
+      },
+    },
+  },
+  hk: {
+    label: '香港證件照',
+    specs: {
+      hk_passport: {
+        id: 'hk_passport',
+        name: '香港特區護照 (40mm × 50mm)',
+        shortName: '香港特區護照',
+        widthMm: 40,
+        heightMm: 50,
+        aspectRatio: 40 / 50,
+        guides: {
+          topRatio: 0.08,
+          chinMinRatio: 0.72,
+          chinIdealRatio: 0.76,
+          chinMaxRatio: 0.80,
+          eyeRatio: 0.44,
+        },
+        chinDesc: '頭頂至下巴約 32–36 mm',
+        sheetCols: 2,
+        sheetRows: 2,
+        sheetLandscape: false,
+        filePrefix: 'id_photo_hk_passport',
+      },
+    },
+  },
 };
 
+const mmToPx = (mm, dpi) => Math.round((mm / 25.4) * dpi);
+
+const setJpegDpi = (arrayBuffer, dpi) => {
+  const bytes = new Uint8Array(arrayBuffer);
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return arrayBuffer;
+
+  let offset = 2;
+  while (offset < bytes.length - 4) {
+    if (bytes[offset] !== 0xff) break;
+    const marker = bytes[offset + 1];
+    const segLen = (bytes[offset + 2] << 8) | bytes[offset + 3];
+
+    if (
+      marker === 0xe0 &&
+      bytes[offset + 4] === 0x4a &&
+      bytes[offset + 5] === 0x46 &&
+      bytes[offset + 6] === 0x49 &&
+      bytes[offset + 7] === 0x46 &&
+      bytes[offset + 8] === 0x00
+    ) {
+      bytes[offset + 11] = 1;
+      bytes[offset + 12] = (dpi >> 8) & 0xff;
+      bytes[offset + 13] = dpi & 0xff;
+      bytes[offset + 14] = (dpi >> 8) & 0xff;
+      bytes[offset + 15] = dpi & 0xff;
+      return bytes.buffer;
+    }
+    offset += 2 + segLen;
+  }
+
+  const jfif = new Uint8Array([
+    0xff, 0xe0, 0x00, 0x10,
+    0x4a, 0x46, 0x49, 0x46, 0x00,
+    0x01, 0x01,
+    0x01,
+    (dpi >> 8) & 0xff, dpi & 0xff,
+    (dpi >> 8) & 0xff, dpi & 0xff,
+    0x00, 0x00,
+  ]);
+  const merged = new Uint8Array(bytes.length + jfif.length);
+  merged.set(bytes.slice(0, 2), 0);
+  merged.set(jfif, 2);
+  merged.set(bytes.slice(2), 2 + jfif.length);
+  return merged.buffer;
+};
+
+const canvasToJpegDataUrlWithDpi = (canvas, dpi, quality = 0.94) =>
+  new Promise((resolve, reject) => {
+    canvas.toBlob(
+      async (blob) => {
+        if (!blob) {
+          reject(new Error('無法產生影像檔案'));
+          return;
+        }
+        try {
+          const buffer = await blob.arrayBuffer();
+          const patched = setJpegDpi(buffer, dpi);
+          const outBlob = new Blob([patched], { type: 'image/jpeg' });
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error('讀取影像資料失敗'));
+          reader.readAsDataURL(outBlob);
+        } catch (err) {
+          reject(err);
+        }
+      },
+      'image/jpeg',
+      quality
+    );
+  });
+
 const IdPhotoCropperTool = () => {
+  const [regionKey, setRegionKey] = useState('tw');
+  const [specKey, setSpecKey] = useState('tw_2inch_head');
+  const [dpi, setDpi] = useState(300);
+  const [showGuides, setShowGuides] = useState(true);
+  const [showCutLines, setShowCutLines] = useState(true);
   const [image, setImage] = useState(null);
   const [cropData, setCropData] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [replaceBackground, setReplaceBackground] = useState(false);
+  const [guideBox, setGuideBox] = useState(null);
   const cropperRef = useRef(null);
   const containerRef = useRef(null);
-  const [topLineStyle, setTopLineStyle] = useState({ display: 'none' });
-  const [chinLineStyle, setChinLineStyle] = useState({ display: 'none' });
 
-  const selectedSpec = hkPassportSpec;
+  const currentRegion = ID_PHOTO_REGIONS[regionKey];
+  const selectedSpec = currentRegion.specs[specKey] || Object.values(currentRegion.specs)[0];
+  const outputWidth = mmToPx(selectedSpec.widthMm, dpi);
+  const outputHeight = mmToPx(selectedSpec.heightMm, dpi);
+
+  const onCrop = useCallback(() => {
+    const cropperInstance = cropperRef.current?.cropper;
+    const containerElement = containerRef.current;
+    if (!cropperInstance || !containerElement || !cropperInstance.cropper) return;
+
+    const viewBox = cropperInstance.cropper.querySelector('.cropper-view-box');
+    if (!viewBox) return;
+
+    const containerRect = containerElement.getBoundingClientRect();
+    const viewBoxRect = viewBox.getBoundingClientRect();
+    const nextBox = {
+      left: viewBoxRect.left - containerRect.left,
+      top: viewBoxRect.top - containerRect.top,
+      width: viewBoxRect.width,
+      height: viewBoxRect.height,
+    };
+
+    setGuideBox((prev) => {
+      if (
+        prev &&
+        Math.abs(prev.left - nextBox.left) < 0.5 &&
+        Math.abs(prev.top - nextBox.top) < 0.5 &&
+        Math.abs(prev.width - nextBox.width) < 0.5 &&
+        Math.abs(prev.height - nextBox.height) < 0.5
+      ) {
+        return prev;
+      }
+      return nextBox;
+    });
+  }, []);
+
+  useEffect(() => {
+    const cropperInstance = cropperRef.current?.cropper;
+    if (cropperInstance && image) {
+      cropperInstance.setAspectRatio(selectedSpec.aspectRatio);
+    }
+    setCropData(null);
+    const timer = setTimeout(() => {
+      onCrop();
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [selectedSpec.aspectRatio, selectedSpec.id, image, onCrop]);
+
+  useEffect(() => {
+    setCropData(null);
+  }, [dpi]);
+
+  const handleRegionChange = (e) => {
+    const nextRegion = e.target.value;
+    const firstSpecKey = Object.keys(ID_PHOTO_REGIONS[nextRegion].specs)[0];
+    setRegionKey(nextRegion);
+    setSpecKey(firstSpecKey);
+  };
 
   const handleImageUpload = (e) => {
     e.preventDefault();
     let files;
     if (e.dataTransfer) files = e.dataTransfer.files;
     else if (e.target) files = e.target.files;
-    
+
     if (files && files[0]) {
       const reader = new FileReader();
       reader.onload = () => {
@@ -118,8 +334,9 @@ const IdPhotoCropperTool = () => {
 
     try {
       const croppedCanvas = cropperRef.current.cropper.getCroppedCanvas({
-        width: selectedSpec.outputWidth,
-        height: selectedSpec.outputHeight,
+        width: outputWidth,
+        height: outputHeight,
+        fillColor: '#ffffff',
         imageSmoothingEnabled: true,
         imageSmoothingQuality: 'high',
       });
@@ -127,120 +344,320 @@ const IdPhotoCropperTool = () => {
       if (replaceBackground) {
         const croppedImageForProcessing = croppedCanvas.toDataURL('image/png');
         const transparentBlob = await removeBackground(croppedImageForProcessing);
-        const image = new Image();
+        const bgRemovedImg = new Image();
         const url = URL.createObjectURL(transparentBlob);
 
-        const finalUrl = await new Promise((resolve, reject) => {
-          image.onload = () => {
+        const finalCanvas = await new Promise((resolve, reject) => {
+          bgRemovedImg.onload = () => {
             URL.revokeObjectURL(url);
-            const finalCanvas = document.createElement('canvas');
-            finalCanvas.width = selectedSpec.outputWidth;
-            finalCanvas.height = selectedSpec.outputHeight;
-            const ctx = finalCanvas.getContext('2d');
-            ctx.fillStyle = 'white';
-            ctx.fillRect(0, 0, finalCanvas.width, finalCanvas.height);
-            ctx.drawImage(image, 0, 0);
-            resolve(finalCanvas.toDataURL(selectedSpec.outputMimeType, 0.9));
+            const canvas = document.createElement('canvas');
+            canvas.width = outputWidth;
+            canvas.height = outputHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(bgRemovedImg, 0, 0, canvas.width, canvas.height);
+            resolve(canvas);
           };
-          image.onerror = (error) => {
+          bgRemovedImg.onerror = (error) => {
             URL.revokeObjectURL(url);
             reject(error);
           };
-          image.src = url;
+          bgRemovedImg.src = url;
         });
-        
-        setCropData(finalUrl);
 
+        const finalUrl = await canvasToJpegDataUrlWithDpi(finalCanvas, dpi, 0.94);
+        setCropData(finalUrl);
       } else {
-        setCropData(croppedCanvas.toDataURL(selectedSpec.outputMimeType, 0.9));
+        const finalUrl = await canvasToJpegDataUrlWithDpi(croppedCanvas, dpi, 0.94);
+        setCropData(finalUrl);
       }
     } catch (error) {
-      console.error("Could not process image:", error);
+      console.error('Could not process image:', error);
       if (cropperRef.current?.cropper) {
         const fallbackCanvas = cropperRef.current.cropper.getCroppedCanvas({
-          width: selectedSpec.outputWidth,
-          height: selectedSpec.outputHeight
+          width: outputWidth,
+          height: outputHeight,
+          fillColor: '#ffffff',
         });
-        setCropData(fallbackCanvas.toDataURL(selectedSpec.outputMimeType, 0.9));
+        const fallbackUrl = await canvasToJpegDataUrlWithDpi(fallbackCanvas, dpi, 0.94);
+        setCropData(fallbackUrl);
       }
     } finally {
       setIsProcessing(false);
     }
   };
 
-  const onCrop = () => {
-    const cropperInstance = cropperRef.current?.cropper;
-    const containerElement = containerRef.current;
-    if (!cropperInstance || !containerElement) return;
-
-    const viewBox = cropperInstance.cropper.querySelector('.cropper-view-box');
-    if (!viewBox) return;
-
-    const containerRect = containerElement.getBoundingClientRect();
-    const viewBoxRect = viewBox.getBoundingClientRect();
-    const relativeTop = viewBoxRect.top - containerRect.top;
-    const relativeLeft = viewBoxRect.left - containerRect.left;
-    const topLineTop = relativeTop + (viewBoxRect.height * 0.08);
-    const chinLineTop = relativeTop + (viewBoxRect.height * 0.76);
-    const lineLeft = relativeLeft + (viewBoxRect.width * 0.1);
-    const lineWidth = viewBoxRect.width * 0.8;
-
-    const lineBaseStyle = {
-      position: 'absolute',
-      left: `${lineLeft}px`,
-      width: `${lineWidth}px`,
-      height: '2px',
-      backgroundColor: '#39f',
-      zIndex: 10,
-      pointerEvents: 'none',
-      display: 'block',
-    };
-
-    setTopLineStyle({ ...lineBaseStyle, top: `${topLineTop}px` });
-    setChinLineStyle({ ...lineBaseStyle, top: `${chinLineTop}px` });
-  };
-
   const downloadImage = () => {
+    if (!cropData) return;
     const link = document.createElement('a');
     link.href = cropData;
-    link.download = `id_photo_hk_passport.${selectedSpec.outputExtension}`;
+    link.download = `${selectedSpec.filePrefix}_${selectedSpec.widthMm}x${selectedSpec.heightMm}mm_${dpi}dpi.jpg`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  }
+  };
+
+  const download4x6Sheet = async () => {
+    if (!cropData) return;
+
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = cropData;
+    });
+
+    const sheetW = Math.round((selectedSpec.sheetLandscape ? 6 : 4) * dpi);
+    const sheetH = Math.round((selectedSpec.sheetLandscape ? 4 : 6) * dpi);
+    const photoW = outputWidth;
+    const photoH = outputHeight;
+    const cols = selectedSpec.sheetCols;
+    const rows = selectedSpec.sheetRows;
+    const gap = mmToPx(2, dpi);
+
+    const sheetCanvas = document.createElement('canvas');
+    sheetCanvas.width = sheetW;
+    sheetCanvas.height = sheetH;
+    const ctx = sheetCanvas.getContext('2d');
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, sheetW, sheetH);
+
+    const totalGridW = cols * photoW + (cols - 1) * gap;
+    const totalGridH = rows * photoH + (rows - 1) * gap;
+    const startX = Math.round((sheetW - totalGridW) / 2);
+    const startY = Math.round((sheetH - totalGridH) / 2);
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x = startX + c * (photoW + gap);
+        const y = startY + r * (photoH + gap);
+        ctx.drawImage(img, x, y, photoW, photoH);
+
+        if (showCutLines) {
+          ctx.save();
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = Math.max(1, Math.round(dpi / 300));
+          ctx.strokeRect(x - 0.5, y - 0.5, photoW + 1, photoH + 1);
+          ctx.restore();
+        }
+      }
+    }
+
+    const sheetUrl = await canvasToJpegDataUrlWithDpi(sheetCanvas, dpi, 0.94);
+    const count = cols * rows;
+    const link = document.createElement('a');
+    link.href = sheetUrl;
+    link.download = `${selectedSpec.filePrefix}_4x6_${count}pcs_${dpi}dpi.jpg`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   const printImages = () => {
-      const printableWindow = window.open('', '_blank');
-      printableWindow.document.write(`
-        <html><head><title>Print ID Photos</title><style>
-              @media print { @page { size: 4in 6in; margin: 0; } body { margin: 0; display: flex; justify-content: center; align-items: center; } }
-              .container { display: grid; grid-template-columns: repeat(2, 40mm); grid-template-rows: repeat(2, 50mm); width: 80mm; height: 100mm; gap: 0; page-break-inside: avoid; }
-              .photo { width: 40mm; height: 50mm; object-fit: cover; }
-        </style></head><body>
-            <div class="container">
-              <img src="${cropData}" class="photo" /><img src="${cropData}" class="photo" />
-              <img src="${cropData}" class="photo" /><img src="${cropData}" class="photo" />
-            </div>
-        </body></html>
-      `);
-      printableWindow.document.close();
-      printableWindow.focus();
-      setTimeout(() => { printableWindow.print(); }, 500);
-  }
-  
-  const instructionText = '請將頭頂對齊上方藍線，下顎對齊下方藍線。';
+    if (!cropData) return;
+    const printableWindow = window.open('', '_blank');
+    if (!printableWindow) return;
+
+    const cols = selectedSpec.sheetCols;
+    const rows = selectedSpec.sheetRows;
+    const count = cols * rows;
+    const pageSize = selectedSpec.sheetLandscape ? '6in 4in' : '4in 6in';
+    const photoBorder = showCutLines ? 'border: 0.5pt solid #cbd5e1; box-sizing: border-box;' : '';
+    const photosHtml = Array.from({ length: count }, () => `<img src="${cropData}" class="photo" />`).join('');
+
+    printableWindow.document.write(`
+      <html><head><title>Print ID Photos (${selectedSpec.shortName})</title><style>
+        @media print { @page { size: ${pageSize}; margin: 0; } body { margin: 0; display: flex; justify-content: center; align-items: center; min-height: 100vh; } }
+        body { margin: 0; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        .container { display: grid; grid-template-columns: repeat(${cols}, ${selectedSpec.widthMm}mm); grid-template-rows: repeat(${rows}, ${selectedSpec.heightMm}mm); gap: 2mm; page-break-inside: avoid; }
+        .photo { width: ${selectedSpec.widthMm}mm; height: ${selectedSpec.heightMm}mm; object-fit: cover; ${photoBorder} }
+      </style></head><body>
+        <div class="container">${photosHtml}</div>
+      </body></html>
+    `);
+    printableWindow.document.close();
+    printableWindow.focus();
+    setTimeout(() => {
+      printableWindow.print();
+    }, 500);
+  };
+
+  const renderGuideOverlay = () => {
+    if (!showGuides || !guideBox || guideBox.width <= 0 || guideBox.height <= 0) {
+      return null;
+    }
+
+    const { left, top, width, height } = guideBox;
+    const { guides } = selectedSpec;
+    const topY = height * guides.topRatio;
+    const chinMinY = height * guides.chinMinRatio;
+    const chinIdealY = height * guides.chinIdealRatio;
+    const chinMaxY = height * guides.chinMaxRatio;
+    const eyeY = height * guides.eyeRatio;
+    const centerX = width / 2;
+    const ovalCenterY = (topY + chinIdealY) / 2;
+    const ovalRy = (chinIdealY - topY) / 2;
+    const ovalRx = ovalRy * 0.68;
+
+    return (
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{
+          position: 'absolute',
+          left: `${left}px`,
+          top: `${top}px`,
+          pointerEvents: 'none',
+          zIndex: 10,
+        }}
+      >
+        <rect
+          x="0"
+          y={chinMinY}
+          width={width}
+          height={Math.max(0, chinMaxY - chinMinY)}
+          fill="rgba(245, 158, 11, 0.14)"
+        />
+        <line
+          x1={centerX}
+          y1="0"
+          x2={centerX}
+          y2={height}
+          stroke="rgba(71, 85, 105, 0.7)"
+          strokeWidth="1.2"
+          strokeDasharray="5,5"
+        />
+        <line
+          x1="0"
+          y1={eyeY}
+          x2={width}
+          y2={eyeY}
+          stroke="rgba(71, 85, 105, 0.65)"
+          strokeWidth="1.2"
+          strokeDasharray="4,4"
+        />
+        <ellipse
+          cx={centerX}
+          cy={ovalCenterY}
+          rx={ovalRx}
+          ry={ovalRy}
+          fill="none"
+          stroke="rgba(56, 189, 248, 0.75)"
+          strokeWidth="1.5"
+          strokeDasharray="6,4"
+        />
+        <line
+          x1="0"
+          y1={topY}
+          x2={width}
+          y2={topY}
+          stroke="#0ea5e9"
+          strokeWidth="2"
+          strokeDasharray="6,4"
+        />
+        <line
+          x1="0"
+          y1={chinMinY}
+          x2={width}
+          y2={chinMinY}
+          stroke="#f59e0b"
+          strokeWidth="1.5"
+          strokeDasharray="5,4"
+        />
+        <line
+          x1="0"
+          y1={chinMaxY}
+          x2={width}
+          y2={chinMaxY}
+          stroke="#f59e0b"
+          strokeWidth="1.5"
+          strokeDasharray="5,4"
+        />
+        <line
+          x1={Math.max(0, centerX - 50)}
+          y1={chinIdealY}
+          x2={Math.min(width, centerX + 50)}
+          y2={chinIdealY}
+          stroke="#f59e0b"
+          strokeWidth="2"
+          strokeDasharray="3,3"
+        />
+        <rect x="6" y={Math.max(4, topY - 20)} width="110" height="17" rx="3" fill="rgba(255, 255, 255, 0.85)" />
+        <text x="10" y={Math.max(16, topY - 8)} fill="#0284c7" fontSize="11" fontWeight="700">
+          ▲ 頭頂／頭髮上緣
+        </text>
+        <rect x="6" y={Math.min(height - 21, chinMaxY + 4)} width="118" height="17" rx="3" fill="rgba(255, 255, 255, 0.85)" />
+        <text x="10" y={Math.min(height - 9, chinMaxY + 16)} fill="#d97706" fontSize="11" fontWeight="700">
+          ▼ 下巴對齊此範圍
+        </text>
+      </svg>
+    );
+  };
+
+  const sheetCount = selectedSpec.sheetCols * selectedSpec.sheetRows;
 
   return (
     <div style={{ padding: '20px' }}>
       <style>{cropperStyle}</style>
-      <h2>香港特區護照相片裁切</h2>
-      <p style={{marginTop: '1rem'}}>{instructionText}</p>
-      <input type="file" accept="image/*" onChange={handleImageUpload} />
+      <h2>證件照相片裁切（台灣／香港規格）</h2>
+
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', marginBottom: '12px' }}>
+        <label>
+          地區：
+          <select value={regionKey} onChange={handleRegionChange} style={{ marginLeft: '6px', padding: '5px 8px' }}>
+            {Object.entries(ID_PHOTO_REGIONS).map(([key, region]) => (
+              <option key={key} value={key}>
+                {region.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label>
+          規格：
+          <select value={selectedSpec.id} onChange={(e) => setSpecKey(e.target.value)} style={{ marginLeft: '6px', padding: '5px 8px' }}>
+            {Object.values(currentRegion.specs).map((spec) => (
+              <option key={spec.id} value={spec.id}>
+                {spec.name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label>
+          輸出解析度：
+          <select value={dpi} onChange={(e) => setDpi(Number(e.target.value))} style={{ marginLeft: '6px', padding: '5px 8px' }}>
+            <option value={300}>300 DPI（標準沖洗／線上申辦）</option>
+            <option value={600}>600 DPI（高解析度）</option>
+          </select>
+        </label>
+      </div>
+
+      <p style={{ marginTop: '0.5rem', marginBottom: '0.75rem', fontSize: '14px', color: '#444' }}>
+        目前規格：<strong>{selectedSpec.widthMm} × {selectedSpec.heightMm} mm</strong>（{outputWidth} × {outputHeight} px，{dpi} DPI）｜{selectedSpec.chinDesc}。
+        請載入照片並拖曳／滾輪縮放，讓頭頂對齊藍線、下巴對齊橘線區間（匯出時不含虛線）。
+      </p>
+
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'center' }}>
+        <input type="file" accept="image/*" onChange={handleImageUpload} />
+        <label style={{ cursor: 'pointer', userSelect: 'none' }}>
+          <input
+            type="checkbox"
+            checked={showGuides}
+            onChange={(e) => setShowGuides(e.target.checked)}
+          />{' '}
+          顯示頭頂／下巴輔助虛線
+        </label>
+      </div>
+
       {image && (
         <div ref={containerRef} style={{ position: 'relative', marginTop: '1rem', width: '100%', maxWidth: '600px' }}>
           <Cropper
             ref={cropperRef}
-            style={{ height: 400, width: '100%' }}
+            style={{ height: 420, width: '100%' }}
             aspectRatio={selectedSpec.aspectRatio}
             src={image}
             viewMode={1}
@@ -255,26 +672,60 @@ const IdPhotoCropperTool = () => {
             crop={onCrop}
             ready={onCrop}
           />
-          <div style={topLineStyle}></div>
-          <div style={chinLineStyle}></div>
+          {renderGuideOverlay()}
 
-          <div style={{marginTop: '1rem'}}>
-            <input type="checkbox" id="replaceBackground" checked={replaceBackground} onChange={(e) => setReplaceBackground(e.target.checked)} />
-            <label htmlFor="replaceBackground"> 更換為白色背景</label>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '0.75rem' }}>
+            <button type="button" onClick={() => cropperRef.current?.cropper?.zoom(0.1)}>放大 (+)</button>
+            <button type="button" onClick={() => cropperRef.current?.cropper?.zoom(-0.1)}>縮小 (-)</button>
+            <button type="button" onClick={() => cropperRef.current?.cropper?.rotate(-90)}>↺ 轉 90°</button>
+            <button type="button" onClick={() => cropperRef.current?.cropper?.rotate(90)}>↻ 轉 90°</button>
+            <button type="button" onClick={() => cropperRef.current?.cropper?.reset()}>重設位置</button>
           </div>
 
-           <button onClick={getCropData} style={{marginTop: '1rem'}} disabled={isProcessing}>
-            {isProcessing ? '處理中...' : '裁切影像'}
-           </button>
+          <div style={{ marginTop: '0.75rem' }}>
+            <input
+              type="checkbox"
+              id="replaceBackground"
+              checked={replaceBackground}
+              onChange={(e) => setReplaceBackground(e.target.checked)}
+            />
+            <label htmlFor="replaceBackground"> 更換為白色背景（自動去背）</label>
+          </div>
+
+          <button onClick={getCropData} style={{ marginTop: '0.75rem', padding: '8px 16px' }} disabled={isProcessing}>
+            {isProcessing ? '處理中...' : '裁切影像（無虛線預覽）'}
+          </button>
         </div>
       )}
+
       {cropData && (
-        <div style={{marginTop: '1rem'}}>
-          <h3>裁切預覽</h3>
-          <img style={{ maxWidth: '100%', width: '240px', border: '1px solid #ccc' }} src={cropData} alt="cropped" />
-          <div>
-            <button onClick={downloadImage} style={{marginRight: '1rem'}}>下載單張照片</button>
-            <button onClick={printImages}>生成4x6列印版本</button>
+        <div style={{ marginTop: '1.25rem' }}>
+          <h3>裁切預覽（{selectedSpec.widthMm} × {selectedSpec.heightMm} mm · {outputWidth} × {outputHeight} px）</h3>
+          <img
+            style={{ maxWidth: '100%', width: '240px', border: '1px solid #ccc', display: 'block', marginBottom: '0.75rem' }}
+            src={cropData}
+            alt="cropped"
+          />
+          <div style={{ marginBottom: '0.75rem' }}>
+            <label style={{ cursor: 'pointer', userSelect: 'none' }}>
+              <input
+                type="checkbox"
+                checked={showCutLines}
+                onChange={(e) => setShowCutLines(e.target.checked)}
+              />{' '}
+              4×6 排版加上細裁切線
+            </label>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+            <button onClick={downloadImage} style={{ padding: '8px 14px' }}>
+              下載單張照片 (.jpg)
+            </button>
+            <button onClick={download4x6Sheet} style={{ padding: '8px 14px' }}>
+              下載 4×6 沖洗排版 JPG（{sheetCount} 張）
+            </button>
+            <button onClick={printImages} style={{ padding: '8px 14px' }}>
+              開啟 4×6 列印視窗（{sheetCount} 張）
+            </button>
           </div>
         </div>
       )}
