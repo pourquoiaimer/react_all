@@ -159,7 +159,14 @@ export default function RubiksCubeSolver() {
 
   const computeAndSolve = useCallback((targetCube, switchToDemo = false) => {
     const check = validateCube(targetCube);
-    if (!check.ok) return;
+    if (!check.ok) {
+      setStages([]);
+      setCurrentStep(0);
+      animRef.current.currentStep = 0;
+      animRef.current.progress = 0;
+      setIsPlaying(false);
+      return;
+    }
     const nextStages = solveLBL(targetCube);
     setStages(nextStages);
     setCurrentStep(0);
