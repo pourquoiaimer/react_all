@@ -2,17 +2,13 @@
 import Home from './components/Home.jsx';
 import Count_text from './components/count_text.jsx';
 import Weather from './components/weather.jsx';
-import TodoList from './components/todolist.jsx';
 import Tic_Tac_Toe from './components/tic_tac_toe.jsx';
-import Color_game from './components/color_game.jsx';
-import Leetcode from './components/leetcode_page.jsx';
-import CounterPage from './components/CounterPage.jsx';
-import LolMatches from './components/LolMatches.jsx';
 import DocumentImageTools from './components/IdPhotoCropper.jsx'; // Updated import
 import ExchangeRate from './components/ExchangeRate.jsx';
 import Calculator from './components/Calculator.jsx';
 import BingoGenerator from './components/BingoGenerator.jsx';
 import SudokuGame from './components/SudokuGame.jsx';
+import RubiksCubeSolver from './components/RubiksCubeSolver.jsx';
 
 export const pageRoutes = [
   {
@@ -34,12 +30,6 @@ export const pageRoutes = [
     element: <Weather />,
   },
   {
-    path: '/todolist',
-    name: '待辦清單',
-    title: '待辦事項',
-    element: <TodoList />,
-  },
-  {
     path: '/bingo',
     name: 'Bingo產生器',
     title: 'Bingo產生器',
@@ -52,6 +42,12 @@ export const pageRoutes = [
     element: <SudokuGame />,
   },
   {
+    path: '/rubiks-cube',
+    name: '魔方還原',
+    title: '兒童版 3x3 魔術方塊還原器',
+    element: <RubiksCubeSolver />,
+  },
+  {
     path: '/calculator',
     name: '計算器',
     title: '計算器',
@@ -62,30 +58,6 @@ export const pageRoutes = [
     name: '井字遊戲',
     title: '井字遊戲',
     element: <Tic_Tac_Toe />,
-  },
-  {
-    path: '/color_game',
-    name: '顏色遊戲',
-    title: '顏色遊戲',
-    element: <Color_game />,
-  },
-  {
-    path: '/leetcode_page',
-    name: 'Leetcode',
-    title: 'LeetCode 練習',
-    element: <Leetcode />,
-  },
-  {
-    path: '/counter_page',
-    name: '卡厄思pt計算',
-    title: '卡厄思pt計算',
-    element: <CounterPage />,
-  },
-  {
-    path: '/lol_matches',
-    name: 'LOL近期賽事',
-    title: '英雄聯盟賽事',
-    element: <LolMatches />,
   },
   {
     path: '/document-image-tools', // Updated path

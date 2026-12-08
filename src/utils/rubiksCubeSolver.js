@@ -1,0 +1,615 @@
+// 奇藝標準配色：白頂黃底、綠前藍後、橘左紅右
+export const COLORS = {
+  W: { name: '白', hex: '#f8fafc' },
+  Y: { name: '黃', hex: '#facc15' },
+  G: { name: '綠', hex: '#22c55e' },
+  B: { name: '藍', hex: '#3b82f6' },
+  O: { name: '橘', hex: '#f97316' },
+  R: { name: '紅', hex: '#ef4444' },
+};
+
+export const FACE_META = {
+  U: { title: '頂面 (白心)', offset: 0, center: 'W' },
+  R: { title: '右面 (紅心)', offset: 9, center: 'R' },
+  F: { title: '前面 (綠心)', offset: 18, center: 'G' },
+  D: { title: '底面 (黃心)', offset: 27, center: 'Y' },
+  L: { title: '左面 (橘心)', offset: 36, center: 'O' },
+  B: { title: '後面 (藍心)', offset: 45, center: 'B' },
+};
+
+// 兒童白話指令對照表
+export const MOVE_LABELS = {
+  R: '右上',
+  "R'": '右下',
+  R2: '右轉2下',
+  L: '左下',
+  "L'": '左上',
+  L2: '左轉2下',
+  U: '頂左',
+  "U'": '頂右',
+  U2: '頂轉2下',
+  D: '底右',
+  "D'": '底左',
+  D2: '底轉2下',
+  F: '前右',
+  "F'": '前左',
+  F2: '前轉2下',
+  B: '後左',
+  "B'": '後右',
+  B2: '後轉2下',
+  y: '整顆左轉90°',
+  "y'": '整顆右轉90°',
+  y2: '整顆平轉180°',
+  x: '整顆上翻90°',
+  "x'": '整顆下翻90°',
+  x2: '整顆上下翻轉180°（白底黃頂）',
+};
+
+export function createSolvedState() {
+  const s = new Array(54);
+  for (const meta of Object.values(FACE_META)) {
+    for (let i = 0; i < 9; i++) s[meta.offset + i] = meta.center;
+  }
+  return s;
+}
+
+export function cloneState(s) {
+  return s.slice();
+}
+
+export function isSolvedFaces(s) {
+  for (const meta of Object.values(FACE_META)) {
+    const c = s[meta.offset + 4];
+    for (let i = 0; i < 9; i++) {
+      if (s[meta.offset + i] !== c) return false;
+    }
+  }
+  return true;
+}
+
+function rotateFaceCW(s, off) {
+  const t = s.slice(off, off + 9);
+  s[off + 0] = t[6];
+  s[off + 1] = t[3];
+  s[off + 2] = t[0];
+  s[off + 3] = t[7];
+  s[off + 4] = t[4];
+  s[off + 5] = t[1];
+  s[off + 6] = t[8];
+  s[off + 7] = t[5];
+  s[off + 8] = t[2];
+}
+
+function cycle4(s, a, b, c, d) {
+  for (let i = 0; i < a.length; i++) {
+    const tmp = s[d[i]];
+    s[d[i]] = s[c[i]];
+    s[c[i]] = s[b[i]];
+    s[b[i]] = s[a[i]];
+    s[a[i]] = tmp;
+  }
+}
+
+function applyQuarterCW(s, base) {
+  if (base === 'U') {
+    rotateFaceCW(s, 0);
+    cycle4(s, [18, 19, 20], [36, 37, 38], [45, 46, 47], [9, 10, 11]);
+  } else if (base === 'D') {
+    rotateFaceCW(s, 27);
+    cycle4(s, [24, 25, 26], [15, 16, 17], [51, 52, 53], [42, 43, 44]);
+  } else if (base === 'R') {
+    rotateFaceCW(s, 9);
+    cycle4(s, [26, 23, 20], [8, 5, 2], [45, 48, 51], [35, 32, 29]);
+  } else if (base === 'L') {
+    rotateFaceCW(s, 36);
+    cycle4(s, [0, 3, 6], [18, 21, 24], [27, 30, 33], [53, 50, 47]);
+  } else if (base === 'F') {
+    rotateFaceCW(s, 18);
+    cycle4(s, [6, 7, 8], [9, 12, 15], [29, 28, 27], [44, 41, 38]);
+  } else if (base === 'B') {
+    rotateFaceCW(s, 45);
+    cycle4(s, [2, 1, 0], [36, 39, 42], [33, 34, 35], [17, 14, 11]);
+  } else if (base === 'x') {
+    rotateFaceCW(s, 9);
+    rotateFaceCW(s, 36);
+    rotateFaceCW(s, 36);
+    rotateFaceCW(s, 36);
+    const oldU = s.slice(0, 9);
+    const oldF = s.slice(18, 27);
+    const oldD = s.slice(27, 36);
+    const oldB = s.slice(45, 54);
+    for (let i = 0; i < 9; i++) {
+      s[0 + i] = oldF[i];
+      s[18 + i] = oldD[i];
+      s[27 + i] = oldB[8 - i];
+      s[45 + i] = oldU[8 - i];
+    }
+  } else if (base === 'y') {
+    rotateFaceCW(s, 0);
+    rotateFaceCW(s, 27);
+    rotateFaceCW(s, 27);
+    rotateFaceCW(s, 27);
+    const oldF = s.slice(18, 27);
+    const oldR = s.slice(9, 18);
+    const oldB = s.slice(45, 54);
+    const oldL = s.slice(36, 45);
+    for (let i = 0; i < 9; i++) {
+      s[18 + i] = oldR[i];
+      s[9 + i] = oldB[i];
+      s[45 + i] = oldL[i];
+      s[36 + i] = oldF[i];
+    }
+  }
+}
+
+export function applyMove(state, move) {
+  const s = cloneState(state);
+  const base = move[0];
+  const suffix = move.slice(1);
+  const turns = suffix === '2' ? 2 : suffix === "'" ? 3 : 1;
+  for (let i = 0; i < turns; i++) applyQuarterCW(s, base);
+  return s;
+}
+
+export function applySequence(state, moves) {
+  let cur = cloneState(state);
+  for (const m of moves) cur = applyMove(cur, m);
+  return cur;
+}
+
+const CORNER_SPECS = [
+  [8, 9, 20],   // URF
+  [6, 18, 38],  // UFL
+  [0, 36, 47],  // ULB
+  [2, 45, 11],  // UBR
+  [29, 15, 26], // DFR
+  [27, 24, 44], // DLF
+  [33, 42, 53], // DBL
+  [35, 51, 17], // DRB
+];
+
+const EDGE_SPECS = [
+  [7, 19],  // UF
+  [5, 10],  // UR
+  [1, 46],  // UB
+  [3, 37],  // UL
+  [28, 25], // DF
+  [32, 16], // DR
+  [34, 52], // DB
+  [30, 43], // DL
+  [23, 12], // FR
+  [21, 41], // FL
+  [48, 14], // BR
+  [50, 39], // BL
+];
+
+export function validateCube(s) {
+  const counts = { W: 0, Y: 0, G: 0, B: 0, O: 0, R: 0 };
+  for (const c of s) counts[c]++;
+  for (const [k, v] of Object.entries(counts)) {
+    if (v !== 9) {
+      return {
+        ok: false,
+        msg: `顏色數量錯誤：「${COLORS[k].name}色」目前有 ${v} 格，必須剛好 9 格。`,
+      };
+    }
+  }
+
+  const opp = { W: 'Y', Y: 'W', G: 'B', B: 'G', O: 'R', R: 'O' };
+  const refSolved = createSolvedState();
+  const solvedCorners = CORNER_SPECS.map((idx) =>
+    idx.map((i) => refSolved[i]).sort().join('')
+  );
+  const solvedEdges = EDGE_SPECS.map((idx) =>
+    idx.map((i) => refSolved[i]).sort().join('')
+  );
+
+  let cornerTwist = 0;
+  const cornerPerm = [];
+  for (let i = 0; i < 8; i++) {
+    const cols = CORNER_SPECS[i].map((idx) => s[idx]);
+    if (opp[cols[0]] === cols[1] || opp[cols[0]] === cols[2] || opp[cols[1]] === cols[2]) {
+      return {
+        ok: false,
+        msg: `角塊顏色衝突：第 ${i + 1} 個角塊同時出現了對面色（如白與黃、綠與藍、紅與橘）。`,
+      };
+    }
+    const key = cols.slice().sort().join('');
+    const id = solvedCorners.indexOf(key);
+    if (id === -1 || cornerPerm.includes(id)) {
+      return {
+        ok: false,
+        msg: `角塊組合不合法：請檢查第 ${i + 1} 個角塊的三個顏色是否填錯或重複。`,
+      };
+    }
+    cornerPerm.push(id);
+    const udIdx = cols.findIndex((c) => c === 'W' || c === 'Y');
+    cornerTwist += udIdx;
+  }
+  if (cornerTwist % 3 !== 0) {
+    return {
+      ok: false,
+      msg: '角塊扭轉方向不合法：有單一角塊被扭轉了，請檢查角塊貼紙方向。',
+    };
+  }
+
+  let edgeFlip = 0;
+  const edgePerm = [];
+  for (let i = 0; i < 12; i++) {
+    const cols = EDGE_SPECS[i].map((idx) => s[idx]);
+    if (opp[cols[0]] === cols[1]) {
+      return {
+        ok: false,
+        msg: `邊塊顏色衝突：第 ${i + 1} 個邊塊出現了互為對面的顏色。`,
+      };
+    }
+    const key = cols.slice().sort().join('');
+    const id = solvedEdges.indexOf(key);
+    if (id === -1 || edgePerm.includes(id)) {
+      return {
+        ok: false,
+        msg: `邊塊組合不合法：請檢查第 ${i + 1} 個邊塊的兩個顏色是否填錯或重複。`,
+      };
+    }
+    edgePerm.push(id);
+    const refPrimary = refSolved[EDGE_SPECS[id][0]];
+    if (cols[0] !== refPrimary) edgeFlip++;
+  }
+  if (edgeFlip % 2 !== 0) {
+    return {
+      ok: false,
+      msg: '邊塊翻轉方向不合法：有單一邊塊顏色貼反，請檢查邊塊兩側顏色。',
+    };
+  }
+
+  let inv = 0;
+  for (let i = 0; i < 8; i++) {
+    for (let j = i + 1; j < 8; j++) {
+      if (cornerPerm[i] > cornerPerm[j]) inv++;
+    }
+  }
+  for (let i = 0; i < 12; i++) {
+    for (let j = i + 1; j < 12; j++) {
+      if (edgePerm[i] > edgePerm[j]) inv++;
+    }
+  }
+  if (inv % 2 !== 0) {
+    return {
+      ok: false,
+      msg: '方塊置換奇偶性錯誤：有兩個角塊或兩個邊塊位置互換了，請重新核對。',
+    };
+  }
+
+  return { ok: true, msg: '六面顏色檢查通過！方塊狀態 100% 合法。' };
+}
+
+function simplifyMoves(raw) {
+  const out = [];
+  for (const m of raw) {
+    if (out.length === 0) {
+      out.push(m);
+      continue;
+    }
+    const prev = out[out.length - 1];
+    if (prev[0] === m[0]) {
+      const t1 = prev.endsWith('2') ? 2 : prev.endsWith("'") ? 3 : 1;
+      const t2 = m.endsWith('2') ? 2 : m.endsWith("'") ? 3 : 1;
+      const sum = (t1 + t2) % 4;
+      out.pop();
+      if (sum === 1) out.push(m[0]);
+      else if (sum === 2) out.push(m[0] + '2');
+      else if (sum === 3) out.push(m[0] + "'");
+    } else {
+      out.push(m);
+    }
+  }
+  return out;
+}
+
+export function solveLBL(startState) {
+  if (isSolvedFaces(startState)) return [];
+
+  let s = cloneState(startState);
+  const stages = [];
+
+  function pushStage(title, moves) {
+    const cleaned = simplifyMoves(moves);
+    if (cleaned.length > 0) {
+      stages.push({ title, moves: cleaned });
+      s = applySequence(s, cleaned);
+    }
+  }
+
+  // 準備階段：將白色中心翻至底部 (D)、黃色中心翻至頂部 (U)
+  pushStage('準備動作：翻轉方塊（白底黃頂）', ['x2']);
+
+  // 階段 1：白色小花與底部白色十字
+  const step1Moves = [];
+  let temp = cloneState(s);
+  const BASIC_MOVES = ['U', "U'", 'U2', 'R', "R'", 'R2', 'L', "L'", 'L2', 'F', "F'", 'F2', 'B', "B'", 'B2', 'D', "D'", 'D2'];
+
+  for (let count = 0; count < 4; count++) {
+    const curTopWhites = [1, 3, 5, 7].filter((i) => temp[i] === 'W');
+    if (curTopWhites.length === 4) break;
+    const queue = [{ st: temp, path: [] }];
+    const visited = new Set([temp.join('')]);
+    while (queue.length > 0) {
+      const { st, path } = queue.shift();
+      const nowTop = [1, 3, 5, 7].filter((i) => st[i] === 'W');
+      if (nowTop.length > curTopWhites.length && curTopWhites.every((idx) => st[idx] === 'W')) {
+        temp = st;
+        step1Moves.push(...path);
+        break;
+      }
+      if (path.length >= 4) continue;
+      for (const m of BASIC_MOVES) {
+        const nxt = applyMove(st, m);
+        const key = nxt.join('');
+        if (!visited.has(key)) {
+          visited.add(key);
+          queue.push({ st: nxt, path: [...path, m] });
+        }
+      }
+    }
+  }
+
+  for (let k = 0; k < 4; k++) {
+    for (let u = 0; u < 4; u++) {
+      if (temp[7] === 'W' && temp[19] === temp[22]) {
+        temp = applyMove(temp, 'F2');
+        step1Moves.push('F2');
+        break;
+      }
+      temp = applyMove(temp, 'U');
+      step1Moves.push('U');
+    }
+    temp = applyMove(temp, 'y');
+    step1Moves.push('y');
+  }
+  pushStage('第一關：底部白色十字（白色小花降落）', step1Moves);
+
+  // 階段 2：第一層四個白色角塊
+  const step2Moves = [];
+  temp = cloneState(s);
+  for (let c = 0; c < 4; c++) {
+    const fCol = temp[22];
+    const rCol = temp[13];
+    const targetSet = ['W', fCol, rCol].sort().join('');
+
+    const isSolvedDRF = () => temp[29] === 'W' && temp[26] === fCol && temp[15] === rCol;
+    if (!isSolvedDRF()) {
+      const botCorners = [
+        { idx: [29, 26, 15], pre: [] },
+        { idx: [27, 24, 44], pre: ["y'"] },
+        { idx: [33, 42, 53], pre: ['y2'] },
+        { idx: [35, 51, 17], pre: ['y'] },
+      ];
+      for (const bc of botCorners) {
+        const key = bc.idx.map((i) => temp[i]).sort().join('');
+        if (key === targetSet) {
+          const post = bc.pre[0] === 'y' ? ["y'"] : bc.pre[0] === "y'" ? ['y'] : bc.pre;
+          const kick = [...bc.pre, 'R', 'U', "R'", "U'", ...post];
+          temp = applySequence(temp, kick);
+          step2Moves.push(...kick);
+          break;
+        }
+      }
+      for (let u = 0; u < 4; u++) {
+        const key = [8, 20, 9].map((i) => temp[i]).sort().join('');
+        if (key === targetSet) break;
+        temp = applyMove(temp, 'U');
+        step2Moves.push('U');
+      }
+      let guard = 0;
+      while (!isSolvedDRF() && guard++ < 6) {
+        const alg = ['R', 'U', "R'", "U'"];
+        temp = applySequence(temp, alg);
+        step2Moves.push(...alg);
+      }
+    }
+    temp = applyMove(temp, 'y');
+    step2Moves.push('y');
+  }
+  pushStage('第二關：復原第一層（白色四個角塊）', step2Moves);
+
+  // 階段 3：第二層中間四個邊塊
+  const step3Moves = [];
+  temp = cloneState(s);
+  const RIGHT_INS = ['U', 'R', "U'", "R'", "U'", "F'", 'U', 'F'];
+  const LEFT_INS = ["U'", "L'", 'U', 'L', 'U', 'F', "U'", "F'"];
+
+  for (let e = 0; e < 4; e++) {
+    let foundTop = false;
+    for (let u = 0; u < 4; u++) {
+      if (temp[7] !== 'Y' && temp[19] !== 'Y') {
+        foundTop = true;
+        break;
+      }
+      temp = applyMove(temp, 'U');
+      step3Moves.push('U');
+    }
+    if (!foundTop) {
+      let kicked = false;
+      for (let rot = 0; rot < 4; rot++) {
+        if (temp[23] !== temp[22] || temp[12] !== temp[13]) {
+          temp = applySequence(temp, RIGHT_INS);
+          step3Moves.push(...RIGHT_INS);
+          kicked = true;
+          break;
+        }
+        temp = applyMove(temp, 'y');
+        step3Moves.push('y');
+      }
+      if (!kicked) break;
+      for (let u = 0; u < 4; u++) {
+        if (temp[7] !== 'Y' && temp[19] !== 'Y') break;
+        temp = applyMove(temp, 'U');
+        step3Moves.push('U');
+      }
+    }
+    const edgeFront = temp[19];
+    const edgeTop = temp[7];
+    for (let rot = 0; rot < 4 && temp[22] !== edgeFront; rot++) {
+      temp = applyMove(temp, 'y');
+      step3Moves.push('y');
+      temp = applyMove(temp, "U'");
+      step3Moves.push("U'");
+    }
+    if (edgeTop === temp[13]) {
+      temp = applySequence(temp, RIGHT_INS);
+      step3Moves.push(...RIGHT_INS);
+    } else {
+      temp = applySequence(temp, LEFT_INS);
+      step3Moves.push(...LEFT_INS);
+    }
+  }
+  pushStage('第三關：復原第二層（中間層四個邊塊）', step3Moves);
+
+  // 階段 4：頂層黃色十字
+  const step4Moves = [];
+  temp = cloneState(s);
+  const CROSS_ALG = ['F', 'R', 'U', "R'", "U'", "F'"];
+  for (let g = 0; g < 4; g++) {
+    const u1 = temp[1] === 'Y';
+    const u3 = temp[3] === 'Y';
+    const u5 = temp[5] === 'Y';
+    const u7 = temp[7] === 'Y';
+    const cnt = [u1, u3, u5, u7].filter(Boolean).length;
+    if (cnt === 4) break;
+    if (cnt === 2) {
+      if ((u1 && u7) || (u3 && u5)) {
+        if (!u3) {
+          temp = applyMove(temp, 'U');
+          step4Moves.push('U');
+        }
+      } else {
+        for (let u = 0; u < 4 && !(temp[1] === 'Y' && temp[3] === 'Y'); u++) {
+          temp = applyMove(temp, 'U');
+          step4Moves.push('U');
+        }
+      }
+    }
+    temp = applySequence(temp, CROSS_ALG);
+    step4Moves.push(...CROSS_ALG);
+  }
+  pushStage('第四關：頂層黃色十字', step4Moves);
+
+  // 階段 5：頂面全黃（小魚口訣）
+  const step5Moves = [];
+  temp = cloneState(s);
+  const SUNE_ALG = ['R', 'U', "R'", 'U', 'R', 'U2', "R'"];
+  for (let g = 0; g < 6; g++) {
+    const yCorners = [0, 2, 6, 8].filter((i) => temp[i] === 'Y').length;
+    if (yCorners === 4) break;
+    if (yCorners === 1) {
+      for (let u = 0; u < 4 && temp[6] !== 'Y'; u++) {
+        temp = applyMove(temp, 'U');
+        step5Moves.push('U');
+      }
+    } else if (yCorners === 0) {
+      for (let u = 0; u < 4 && temp[36] !== 'Y'; u++) {
+        temp = applyMove(temp, 'U');
+        step5Moves.push('U');
+      }
+    } else {
+      for (let u = 0; u < 4 && temp[18] !== 'Y'; u++) {
+        temp = applyMove(temp, 'U');
+        step5Moves.push('U');
+      }
+    }
+    temp = applySequence(temp, SUNE_ALG);
+    step5Moves.push(...SUNE_ALG);
+  }
+  pushStage('第五關：頂面全黃（小魚口訣）', step5Moves);
+
+  // 階段 6：頂層四個角塊歸位（找眼睛）
+  const step6Moves = [];
+  temp = cloneState(s);
+  const PLL_CORNER = ['R', 'U', "R'", "U'", "R'", 'F', 'R2', "U'", "R'", "U'", 'R', 'U', "R'", "F'"];
+  for (let g = 0; g < 3; g++) {
+    const hasEyes =
+      temp[18] === temp[20] &&
+      temp[9] === temp[11] &&
+      temp[45] === temp[47] &&
+      temp[36] === temp[38];
+    if (hasEyes) break;
+    const anyEyes =
+      temp[18] === temp[20] ||
+      temp[9] === temp[11] ||
+      temp[45] === temp[47] ||
+      temp[36] === temp[38];
+    if (anyEyes) {
+      for (let u = 0; u < 4 && temp[36] !== temp[38]; u++) {
+        temp = applyMove(temp, 'U');
+        step6Moves.push('U');
+      }
+    }
+    temp = applySequence(temp, PLL_CORNER);
+    step6Moves.push(...PLL_CORNER);
+  }
+  pushStage('第六關：頂層四個角塊歸位（找眼睛）', step6Moves);
+
+  // 階段 7：頂層四個邊塊歸位（最後一關）
+  const step7Moves = [];
+  temp = cloneState(s);
+  const PLL_EDGE = ['R', "U'", 'R', 'U', 'R', 'U', 'R', "U'", "R'", "U'", 'R2'];
+  for (let g = 0; g < 3; g++) {
+    const allBars =
+      temp[18] === temp[19] && temp[19] === temp[20] &&
+      temp[9] === temp[10] && temp[10] === temp[11] &&
+      temp[45] === temp[46] && temp[46] === temp[47] &&
+      temp[36] === temp[37] && temp[37] === temp[38];
+    if (allBars) break;
+
+    const anyBar =
+      (temp[18] === temp[19] && temp[19] === temp[20]) ||
+      (temp[9] === temp[10] && temp[10] === temp[11]) ||
+      (temp[45] === temp[46] && temp[46] === temp[47]) ||
+      (temp[36] === temp[37] && temp[37] === temp[38]);
+    if (anyBar) {
+      for (let u = 0; u < 4 && !(temp[45] === temp[46] && temp[46] === temp[47]); u++) {
+        temp = applyMove(temp, 'U');
+        step7Moves.push('U');
+      }
+    }
+    temp = applySequence(temp, PLL_EDGE);
+    step7Moves.push(...PLL_EDGE);
+  }
+  for (let u = 0; u < 4 && temp[19] !== temp[22]; u++) {
+    temp = applyMove(temp, 'U');
+    step7Moves.push('U');
+  }
+  pushStage('第七關：頂層四個邊塊歸位（最後一關！）', step7Moves);
+
+  return stages;
+}
+
+export function getCubieStickers(state, x, y, z) {
+  const res = {};
+  if (y === 1) res.U = state[(z + 1) * 3 + (x + 1)];
+  if (y === -1) res.D = state[27 + (1 - z) * 3 + (x + 1)];
+  if (z === 1) res.F = state[18 + (1 - y) * 3 + (x + 1)];
+  if (z === -1) res.B = state[45 + (1 - y) * 3 + (1 - x)];
+  if (x === 1) res.R = state[9 + (1 - y) * 3 + (1 - z)];
+  if (x === -1) res.L = state[36 + (1 - y) * 3 + (z + 1)];
+  return res;
+}
+
+export function getMoveTransform(move, t) {
+  if (!move) return null;
+  const base = move[0];
+  const suf = move.slice(1);
+  const dir = suf === "'" ? -1 : 1;
+  const mag = suf === '2' ? Math.PI : Math.PI / 2;
+  const angle = dir * mag * t;
+
+  if (base === 'R') return { axis: 'x', angle: -angle, filter: (x) => x === 1 };
+  if (base === 'L') return { axis: 'x', angle, filter: (x) => x === -1 };
+  if (base === 'U') return { axis: 'y', angle: -angle, filter: (_x, y) => y === 1 };
+  if (base === 'D') return { axis: 'y', angle, filter: (_x, y) => y === -1 };
+  if (base === 'F') return { axis: 'z', angle: -angle, filter: (_x, _y, z) => z === 1 };
+  if (base === 'B') return { axis: 'z', angle, filter: (_x, _y, z) => z === -1 };
+  if (base === 'x') return { axis: 'x', angle: -angle, filter: () => true };
+  if (base === 'y') return { axis: 'y', angle: -angle, filter: () => true };
+  return null;
+}
