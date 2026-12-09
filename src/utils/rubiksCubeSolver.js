@@ -8,14 +8,41 @@ export const COLORS = {
   R: { name: '紅', hex: '#ef4444' },
 };
 
-export const FACE_META = {
-  U: { title: '頂面 (白心)', offset: 0, center: 'W' },
-  R: { title: '右面 (紅心)', offset: 9, center: 'R' },
-  F: { title: '前面 (綠心)', offset: 18, center: 'G' },
-  D: { title: '底面 (黃心)', offset: 27, center: 'Y' },
-  L: { title: '左面 (橘心)', offset: 36, center: 'O' },
-  B: { title: '後面 (藍心)', offset: 45, center: 'B' },
+export const COLOR_SCHEMES = {
+  standard: {
+    id: 'standard',
+    label: '標準配色（綠藍對面・紅橘對面｜橘左紅右）',
+    desc: '白色朝上、綠色正對自己（橘左、紅右、藍後、黃底）',
+    centers: { U: 'W', R: 'R', F: 'G', D: 'Y', L: 'O', B: 'B' },
+  },
+  gr_bo_ol: {
+    id: 'gr_bo_ol',
+    label: '綠紅對面・藍橘對面（橘左藍右）',
+    desc: '白色朝上、綠色正對自己（橘左、藍右、紅後、黃底）',
+    centers: { U: 'W', R: 'B', F: 'G', D: 'Y', L: 'O', B: 'R' },
+  },
+  gr_bo_bl: {
+    id: 'gr_bo_bl',
+    label: '綠紅對面・藍橘對面（藍左橘右）',
+    desc: '白色朝上、綠色正對自己（藍左、橘右、紅後、黃底）',
+    centers: { U: 'W', R: 'O', F: 'G', D: 'Y', L: 'B', B: 'R' },
+  },
 };
+
+export const DEFAULT_CENTERS = COLOR_SCHEMES.standard.centers;
+
+export function getFaceMeta(centers = DEFAULT_CENTERS) {
+  return {
+    U: { title: `頂面 (${COLORS[centers.U].name}心)`, offset: 0, center: centers.U },
+    R: { title: `右面 (${COLORS[centers.R].name}心)`, offset: 9, center: centers.R },
+    F: { title: `前面 (${COLORS[centers.F].name}心)`, offset: 18, center: centers.F },
+    D: { title: `底面 (${COLORS[centers.D].name}心)`, offset: 27, center: centers.D },
+    L: { title: `左面 (${COLORS[centers.L].name}心)`, offset: 36, center: centers.L },
+    B: { title: `後面 (${COLORS[centers.B].name}心)`, offset: 45, center: centers.B },
+  };
+}
+
+export const FACE_META = getFaceMeta(DEFAULT_CENTERS);
 
 // 兒童白話指令對照表
 export const MOVE_LABELS = {
@@ -45,9 +72,10 @@ export const MOVE_LABELS = {
   x2: '整顆上下翻轉180°（白底黃頂）',
 };
 
-export function createSolvedState() {
+export function createSolvedState(centers = DEFAULT_CENTERS) {
   const s = new Array(54);
-  for (const meta of Object.values(FACE_META)) {
+  const metaMap = getFaceMeta(centers);
+  for (const meta of Object.values(metaMap)) {
     for (let i = 0; i < 9; i++) s[meta.offset + i] = meta.center;
   }
   return s;
@@ -183,7 +211,7 @@ const EDGE_SPECS = [
   [50, 39], // BL
 ];
 
-export function validateCube(s) {
+export function validateCube(s, centers = DEFAULT_CENTERS) {
   const counts = { W: 0, Y: 0, G: 0, B: 0, O: 0, R: 0 };
   for (const c of s) counts[c]++;
   for (const [k, v] of Object.entries(counts)) {
@@ -195,8 +223,15 @@ export function validateCube(s) {
     }
   }
 
-  const opp = { W: 'Y', Y: 'W', G: 'B', B: 'G', O: 'R', R: 'O' };
-  const refSolved = createSolvedState();
+  const opp = {
+    [centers.U]: centers.D,
+    [centers.D]: centers.U,
+    [centers.F]: centers.B,
+    [centers.B]: centers.F,
+    [centers.L]: centers.R,
+    [centers.R]: centers.L,
+  };
+  const refSolved = createSolvedState(centers);
   const solvedCorners = CORNER_SPECS.map((idx) =>
     idx.map((i) => refSolved[i]).sort().join('')
   );
@@ -223,7 +258,7 @@ export function validateCube(s) {
       };
     }
     cornerPerm.push(id);
-    const udIdx = cols.findIndex((c) => c === 'W' || c === 'Y');
+    const udIdx = cols.findIndex((c) => c === centers.U || c === centers.D);
     cornerTwist += udIdx;
   }
   if (cornerTwist % 3 !== 0) {

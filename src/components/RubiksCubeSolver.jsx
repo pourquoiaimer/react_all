@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   COLORS,
-  FACE_META,
+  COLOR_SCHEMES,
+  getFaceMeta,
   MOVE_LABELS,
   createSolvedState,
   cloneState,
@@ -42,11 +43,27 @@ function rotZ(p, a) {
 }
 
 const DEFAULT_SCRAMBLE = ['R', 'U', "F'", 'L', 'U2', "R'", 'F', "U'"];
+const SCHEME_STORAGE_KEY = 'rc_color_scheme';
+
+function getInitialSchemeId() {
+  try {
+    const saved = localStorage.getItem(SCHEME_STORAGE_KEY);
+    if (saved && COLOR_SCHEMES[saved]) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'gr_bo_ol';
+}
 
 export default function RubiksCubeSolver() {
+  const [schemeId, setSchemeId] = useState(getInitialSchemeId);
+  const currentScheme = COLOR_SCHEMES[schemeId] || COLOR_SCHEMES.standard;
+  const centers = currentScheme.centers;
+  const faceMeta = useMemo(() => getFaceMeta(centers), [centers]);
+
   const [mode, setMode] = useState('demo'); // 'demo' | 'edit'
   const [initialCube, setInitialCube] = useState(() =>
-    applySequence(createSolvedState(), DEFAULT_SCRAMBLE)
+    applySequence(createSolvedState(COLOR_SCHEMES[getInitialSchemeId()].centers), DEFAULT_SCRAMBLE)
   );
   const [selectedColor, setSelectedColor] = useState('W');
   const [stages, setStages] = useState([]);
@@ -73,7 +90,7 @@ export default function RubiksCubeSolver() {
     lastY: 0,
   });
 
-  const validation = useMemo(() => validateCube(initialCube), [initialCube]);
+  const validation = useMemo(() => validateCube(initialCube, centers), [initialCube, centers]);
 
   const { flatMoves, stepStates } = useMemo(() => {
     const moves = [];
@@ -157,24 +174,44 @@ export default function RubiksCubeSolver() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mode, flatMoves.length]);
 
-  const computeAndSolve = useCallback((targetCube, switchToDemo = false) => {
-    const check = validateCube(targetCube);
-    if (!check.ok) {
-      setStages([]);
+  const computeAndSolve = useCallback(
+    (targetCube, switchToDemo = false, targetCenters = centers) => {
+      const check = validateCube(targetCube, targetCenters);
+      if (!check.ok) {
+        setStages([]);
+        setCurrentStep(0);
+        animRef.current.currentStep = 0;
+        animRef.current.progress = 0;
+        setIsPlaying(false);
+        return;
+      }
+      const nextStages = solveLBL(targetCube);
+      setStages(nextStages);
       setCurrentStep(0);
       animRef.current.currentStep = 0;
       animRef.current.progress = 0;
       setIsPlaying(false);
-      return;
+      if (switchToDemo) setMode('demo');
+    },
+    [centers]
+  );
+
+  const handleSchemeChange = (nextId) => {
+    const nextScheme = COLOR_SCHEMES[nextId];
+    if (!nextScheme) return;
+    setSchemeId(nextId);
+    try {
+      localStorage.setItem(SCHEME_STORAGE_KEY, nextId);
+    } catch {
+      // ignore storage errors
     }
-    const nextStages = solveLBL(targetCube);
-    setStages(nextStages);
-    setCurrentStep(0);
-    animRef.current.currentStep = 0;
-    animRef.current.progress = 0;
-    setIsPlaying(false);
-    if (switchToDemo) setMode('demo');
-  }, []);
+    const nextCube =
+      mode === 'edit'
+        ? createSolvedState(nextScheme.centers)
+        : applySequence(createSolvedState(nextScheme.centers), DEFAULT_SCRAMBLE);
+    setInitialCube(nextCube);
+    computeAndSolve(nextCube, false, nextScheme.centers);
+  };
 
   // 3D Canvas 渲染與動畫迴圈
   useEffect(() => {
@@ -332,13 +369,13 @@ export default function RubiksCubeSolver() {
   const handleScramble = () => {
     const pool = ['R', "R'", 'L', "L'", 'U', "U'", 'D', "D'", 'F', "F'", 'B', "B'"];
     const seq = Array.from({ length: 16 }, () => pool[Math.floor(Math.random() * pool.length)]);
-    const scrambled = applySequence(createSolvedState(), seq);
+    const scrambled = applySequence(createSolvedState(centers), seq);
     setInitialCube(scrambled);
     computeAndSolve(scrambled, false);
   };
 
   const handleResetSolved = () => {
-    const solved = createSolvedState();
+    const solved = createSolvedState(centers);
     setInitialCube(solved);
     computeAndSolve(solved, false);
   };
@@ -419,7 +456,7 @@ export default function RubiksCubeSolver() {
   let globalTokenIndex = 0;
 
   const renderFaceSlot = (face) => {
-    const meta = FACE_META[face];
+    const meta = faceMeta[face];
     return (
       <div key={face} className="rc-face-slot">
         <div className="rc-face-label">{meta.title}</div>
@@ -456,8 +493,23 @@ export default function RubiksCubeSolver() {
         <div className="rc-header-info">
           <h2>🧩 兒童版 3x3 魔術方塊六面填色與自動求解 3D 動畫器</h2>
           <p>
-            拿法基準：<strong>白色中心朝上、綠色中心正對自己</strong>（橘左、紅右、藍後、黃底）
+            拿法基準：<strong>{currentScheme.desc}</strong>
           </p>
+          <div className="rc-scheme-bar">
+            <label htmlFor="rcSchemeSelect">配色方案：</label>
+            <select
+              id="rcSchemeSelect"
+              className="rc-scheme-select"
+              value={schemeId}
+              onChange={(e) => handleSchemeChange(e.target.value)}
+            >
+              {Object.values(COLOR_SCHEMES).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
         <div className="rc-header-actions">
           <div className="rc-tabs" role="tablist">

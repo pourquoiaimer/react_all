@@ -56,6 +56,32 @@
   align-items: center;
 }
 
+.rc-scheme-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 0.84rem;
+  color: var(--rc-muted);
+}
+
+.rc-scheme-select {
+  background: #0f172a;
+  color: var(--rc-text);
+  border: 1px solid #475569;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rc-scheme-select:focus {
+  outline: none;
+  border-color: var(--rc-accent);
+}
+
 /* 模式切換分頁 */
 .rc-tabs {
   display: inline-flex;
