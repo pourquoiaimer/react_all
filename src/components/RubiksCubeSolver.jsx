@@ -12,6 +12,8 @@ import {
   solveLBL,
   getCubieStickers,
   getMoveTransform,
+  encodeCubeStateCode,
+  decodeCubeStateCode,
 } from '../utils/rubiksCubeSolver';
 import './RubiksCubeSolver.css';
 
@@ -44,6 +46,7 @@ function rotZ(p, a) {
 
 const DEFAULT_SCRAMBLE = ['R', 'U', "F'", 'L', 'U2', "R'", 'F', "U'"];
 const SCHEME_STORAGE_KEY = 'rc_color_scheme';
+const STATE_STORAGE_KEY = 'rc_saved_state';
 
 function getInitialSchemeId() {
   try {
@@ -55,22 +58,54 @@ function getInitialSchemeId() {
   return 'gr_bo_ol';
 }
 
+function loadSavedSession() {
+  try {
+    const raw = localStorage.getItem(STATE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (
+        parsed &&
+        COLOR_SCHEMES[parsed.schemeId] &&
+        typeof parsed.cube === 'string' &&
+        /^[WYGBOR]{54}$/.test(parsed.cube)
+      ) {
+        return {
+          schemeId: parsed.schemeId,
+          cube: parsed.cube.split(''),
+          currentStep: Math.max(0, Math.floor(Number(parsed.currentStep) || 0)),
+          mode: parsed.mode === 'edit' ? 'edit' : 'demo',
+        };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  const fallbackScheme = getInitialSchemeId();
+  return {
+    schemeId: fallbackScheme,
+    cube: applySequence(createSolvedState(COLOR_SCHEMES[fallbackScheme].centers), DEFAULT_SCRAMBLE),
+    currentStep: 0,
+    mode: 'demo',
+  };
+}
+
 export default function RubiksCubeSolver() {
-  const [schemeId, setSchemeId] = useState(getInitialSchemeId);
+  const initialSession = useMemo(() => loadSavedSession(), []);
+  const [schemeId, setSchemeId] = useState(initialSession.schemeId);
   const currentScheme = COLOR_SCHEMES[schemeId] || COLOR_SCHEMES.standard;
   const centers = currentScheme.centers;
   const faceMeta = useMemo(() => getFaceMeta(centers), [centers]);
 
-  const [mode, setMode] = useState('demo'); // 'demo' | 'edit'
-  const [initialCube, setInitialCube] = useState(() =>
-    applySequence(createSolvedState(COLOR_SCHEMES[getInitialSchemeId()].centers), DEFAULT_SCRAMBLE)
-  );
+  const [mode, setMode] = useState(initialSession.mode); // 'demo' | 'edit'
+  const [initialCube, setInitialCube] = useState(initialSession.cube);
   const [selectedColor, setSelectedColor] = useState('W');
   const [stages, setStages] = useState([]);
-  const [currentStep, setCurrentStep] = useState(0);
+  const [currentStep, setCurrentStep] = useState(initialSession.currentStep);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [copied, setCopied] = useState(false);
+  const [codeInput, setCodeInput] = useState('');
+  const [saveFeedback, setSaveFeedback] = useState(null); // { ok: boolean, msg: string } | null
 
   const canvasRef = useRef(null);
   const wrapRef = useRef(null);
@@ -106,12 +141,37 @@ export default function RubiksCubeSolver() {
     return { flatMoves: moves, stepStates: states };
   }, [initialCube, stages]);
 
-  // 初次載入自動計算示範解法
+  // 初次載入自動計算示範或存檔解法
   useEffect(() => {
-    const initStages = solveLBL(initialCube);
-    setStages(initStages);
+    const check = validateCube(initialCube, centers);
+    if (check.ok) {
+      const initStages = solveLBL(initialCube);
+      setStages(initStages);
+      const total = initStages.reduce((acc, st) => acc + st.moves.length, 0);
+      const clamped = Math.min(initialSession.currentStep, total);
+      setCurrentStep(clamped);
+      animRef.current.currentStep = clamped;
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 自動同步目前狀態與步數至 localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STATE_STORAGE_KEY,
+        JSON.stringify({
+          schemeId,
+          cube: initialCube.join(''),
+          currentStep,
+          mode,
+          savedAt: Date.now(),
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [schemeId, initialCube, currentStep, mode]);
 
   useEffect(() => {
     animRef.current.isPlaying = isPlaying;
@@ -433,6 +493,80 @@ export default function RubiksCubeSolver() {
     animRef.current.camPitch = 0.48;
   };
 
+  const currentStateCode = useMemo(
+    () => encodeCubeStateCode({ schemeId, cube: initialCube, currentStep }),
+    [schemeId, initialCube, currentStep]
+  );
+
+  const showSaveFeedback = (ok, msg) => {
+    setSaveFeedback({ ok, msg });
+    setTimeout(() => {
+      setSaveFeedback((prev) => (prev && prev.msg === msg ? null : prev));
+    }, 3000);
+  };
+
+  const handleSaveAndCopyCode = () => {
+    try {
+      localStorage.setItem(
+        STATE_STORAGE_KEY,
+        JSON.stringify({
+          schemeId,
+          cube: initialCube.join(''),
+          currentStep,
+          mode,
+          savedAt: Date.now(),
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+    setCodeInput(currentStateCode);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(currentStateCode)
+        .then(() => showSaveFeedback(true, `✅ 已儲存並複製狀態代碼（步驟 ${currentStep}）`))
+        .catch(() => showSaveFeedback(true, `✅ 已儲存至本機，請手動複製左側代碼`));
+    } else {
+      showSaveFeedback(true, `✅ 已儲存至本機（步驟 ${currentStep}）`);
+    }
+  };
+
+  const handleImportCode = () => {
+    const decoded = decodeCubeStateCode(codeInput);
+    if (!decoded.ok) {
+      showSaveFeedback(false, `❌ ${decoded.msg}`);
+      return;
+    }
+    const targetScheme = COLOR_SCHEMES[decoded.schemeId];
+    setSchemeId(decoded.schemeId);
+    try {
+      localStorage.setItem(SCHEME_STORAGE_KEY, decoded.schemeId);
+    } catch {
+      // ignore storage errors
+    }
+    setInitialCube(decoded.cube);
+    setIsPlaying(false);
+    animRef.current.progress = 0;
+
+    const check = validateCube(decoded.cube, targetScheme.centers);
+    if (check.ok) {
+      const nextStages = solveLBL(decoded.cube);
+      const total = nextStages.reduce((acc, st) => acc + st.moves.length, 0);
+      const clampedStep = Math.min(decoded.currentStep, total);
+      setStages(nextStages);
+      setCurrentStep(clampedStep);
+      animRef.current.currentStep = clampedStep;
+      setMode('demo');
+      showSaveFeedback(true, `✅ 已載入狀態並跳至第 ${clampedStep} / ${total} 步！`);
+    } else {
+      setStages([]);
+      setCurrentStep(0);
+      animRef.current.currentStep = 0;
+      setMode('edit');
+      showSaveFeedback(true, '✅ 已載入填色進度（尚未完成填色，已切換至填色模式）');
+    }
+  };
+
   const progressPct =
     flatMoves.length === 0 ? 100 : Math.round((currentStep / flatMoves.length) * 100);
 
@@ -542,6 +676,39 @@ export default function RubiksCubeSolver() {
           </button>
         </div>
       </header>
+
+      <div className="rc-save-bar">
+        <div className="rc-save-group">
+          <button type="button" className="rc-btn rc-btn-sm rc-btn-primary" onClick={handleSaveAndCopyCode}>
+            💾 儲存並複製狀態代碼
+          </button>
+          <input
+            type="text"
+            className="rc-code-input"
+            value={codeInput}
+            onChange={(e) => setCodeInput(e.target.value)}
+            placeholder="貼上 RC1:... 狀態代碼還原進度"
+            aria-label="狀態代碼輸入框"
+          />
+          <button
+            type="button"
+            className="rc-btn rc-btn-sm"
+            onClick={handleImportCode}
+            disabled={!codeInput.trim()}
+          >
+            📥 載入代碼
+          </button>
+        </div>
+        {saveFeedback ? (
+          <span className={`rc-save-msg ${saveFeedback.ok ? 'ok' : 'err'}`}>
+            {saveFeedback.msg}
+          </span>
+        ) : (
+          <span className="rc-save-auto">
+            已自動同步至瀏覽器 localStorage（目前第 {currentStep} 步）
+          </span>
+        )}
+      </div>
 
       <div className="rc-split-grid">
         {/* 左側永遠是 3D 魔方畫布與控制列，確保動畫與右側步驟／填色在同一個視窗內 */}

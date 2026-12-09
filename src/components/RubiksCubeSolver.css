@@ -82,6 +82,63 @@
   border-color: var(--rc-accent);
 }
 
+/* 存檔與狀態代碼列 */
+.rc-save-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  background: var(--rc-card);
+  border: 1px solid var(--rc-card-border);
+  border-radius: 12px;
+  font-size: 0.86rem;
+}
+
+.rc-save-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.rc-code-input {
+  background: #0f172a;
+  color: var(--rc-text);
+  border: 1px solid #475569;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 0.82rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  width: 240px;
+  max-width: 100%;
+}
+
+.rc-code-input:focus {
+  outline: none;
+  border-color: var(--rc-accent);
+}
+
+.rc-save-msg {
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.rc-save-msg.ok {
+  color: #86efac;
+}
+
+.rc-save-msg.err {
+  color: #fca5a5;
+}
+
+.rc-save-auto {
+  margin-left: auto;
+  font-size: 0.78rem;
+  color: var(--rc-muted);
+}
+
 /* 模式切換分頁 */
 .rc-tabs {
   display: inline-flex;

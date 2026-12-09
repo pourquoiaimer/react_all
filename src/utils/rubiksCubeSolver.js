@@ -648,3 +648,38 @@ export function getMoveTransform(move, t) {
   if (base === 'y') return { axis: 'y', angle: -angle, filter: () => true };
   return null;
 }
+
+export function encodeCubeStateCode({ schemeId, cube, currentStep }) {
+  const safeScheme = COLOR_SCHEMES[schemeId] ? schemeId : 'standard';
+  const cubeStr = Array.isArray(cube) ? cube.join('') : '';
+  const step = Math.max(0, Math.floor(Number(currentStep) || 0));
+  return `RC1:${safeScheme}:${cubeStr}:${step}`;
+}
+
+export function decodeCubeStateCode(rawCode) {
+  if (typeof rawCode !== 'string') {
+    return { ok: false, msg: '請輸入狀態代碼。' };
+  }
+  const trimmed = rawCode.trim();
+  const parts = trimmed.split(':');
+  if (parts.length !== 4 || parts[0] !== 'RC1') {
+    return { ok: false, msg: '代碼格式錯誤：開頭必須為 RC1:。' };
+  }
+  const [, schemeId, cubeStr, stepStr] = parts;
+  if (!COLOR_SCHEMES[schemeId]) {
+    return { ok: false, msg: '代碼中的配色方案無效。' };
+  }
+  if (!/^[WYGBOR]{54}$/.test(cubeStr)) {
+    return { ok: false, msg: '代碼中的方塊顏色資料不完整（需為 54 格顏色）。' };
+  }
+  const step = Number(stepStr);
+  if (!Number.isInteger(step) || step < 0) {
+    return { ok: false, msg: '代碼中的步數格式不正確。' };
+  }
+  return {
+    ok: true,
+    schemeId,
+    cube: cubeStr.split(''),
+    currentStep: step,
+  };
+}
