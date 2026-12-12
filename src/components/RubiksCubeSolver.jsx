@@ -10,7 +10,7 @@ import {
   applySequence,
   validateCube,
   solveLBL,
-  getCubieStickers,
+  getCubieStickerIndices,
   getMoveTransform,
   encodeCubeStateCode,
   decodeCubeStateCode,
@@ -126,6 +126,10 @@ export default function RubiksCubeSolver() {
   });
 
   const validation = useMemo(() => validateCube(initialCube, centers), [initialCube, centers]);
+  const errorSet = useMemo(
+    () => new Set(validation.errorIndices || []),
+    [validation.errorIndices]
+  );
 
   const { flatMoves, stepStates } = useMemo(() => {
     const moves = [];
@@ -357,12 +361,15 @@ export default function RubiksCubeSolver() {
       for (let x = -1; x <= 1; x++) {
         for (let y = -1; y <= 1; y++) {
           for (let z = -1; z <= 1; z++) {
-            const stickers = getCubieStickers(state, x, y, z);
+            const stickerIndices = getCubieStickerIndices(x, y, z);
             const isMoving = tf && tf.filter(x, y, z);
 
             for (const f of FACES_3D) {
-              const colCode = stickers[f.key];
+              const stateIdx = stickerIndices[f.key];
+              const colCode = stateIdx !== undefined ? state[stateIdx] : undefined;
               const fill = colCode ? COLORS[colCode].hex : '#090d16';
+              const isError =
+                mode === 'edit' && stateIdx !== undefined && errorSet.has(stateIdx);
               const pts = f.verts.map((v) => {
                 let p = [x + v[0], y + v[1], z + v[2]];
                 if (isMoving) {
@@ -373,12 +380,19 @@ export default function RubiksCubeSolver() {
                 return project(p, w, h);
               });
               const avgZ = (pts[0].z + pts[1].z + pts[2].z + pts[3].z) / 4;
-              polys.push({ pts, avgZ, fill, highlight: Boolean(colCode && isMoving) });
+              polys.push({
+                pts,
+                avgZ,
+                fill,
+                highlight: Boolean(colCode && isMoving),
+                isError,
+              });
             }
           }
         }
       }
 
+      const pulse = 0.5 + 0.5 * Math.sin(now * 0.008);
       polys.sort((a, b) => b.avgZ - a.avgZ);
       for (const poly of polys) {
         ctx.beginPath();
@@ -389,9 +403,22 @@ export default function RubiksCubeSolver() {
         ctx.closePath();
         ctx.fillStyle = poly.fill;
         ctx.fill();
-        ctx.lineWidth = poly.highlight ? 2.2 : 1.2;
-        ctx.strokeStyle = poly.highlight ? '#facc15' : '#020617';
-        ctx.stroke();
+        if (poly.isError) {
+          ctx.lineWidth = 3.2 + pulse * 1.8;
+          ctx.strokeStyle = pulse > 0.5 ? '#fef08a' : '#ef4444';
+          ctx.stroke();
+          const cx = (poly.pts[0].x + poly.pts[1].x + poly.pts[2].x + poly.pts[3].x) / 4;
+          const cy = (poly.pts[0].y + poly.pts[1].y + poly.pts[2].y + poly.pts[3].y) / 4;
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 16px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('!', cx, cy);
+        } else {
+          ctx.lineWidth = poly.highlight ? 2.2 : 1.2;
+          ctx.strokeStyle = poly.highlight ? '#facc15' : '#020617';
+          ctx.stroke();
+        }
       }
 
       rafId = requestAnimationFrame(renderFrame);
@@ -402,7 +429,7 @@ export default function RubiksCubeSolver() {
       cancelAnimationFrame(rafId);
       ro.disconnect();
     };
-  }, [mode, initialCube, flatMoves, stepStates]);
+  }, [mode, initialCube, flatMoves, stepStates, errorSet]);
 
   const handlePointerDown = (e) => {
     animRef.current.dragging = true;
@@ -598,11 +625,12 @@ export default function RubiksCubeSolver() {
           {Array.from({ length: 9 }, (_, i) => {
             const idx = meta.offset + i;
             const isCenter = i === 4;
+            const isError = !isCenter && errorSet.has(idx);
             const colorCode = initialCube[idx];
             return (
               <div
                 key={idx}
-                className={`rc-sticker ${isCenter ? 'center' : ''}`}
+                className={`rc-sticker ${isCenter ? 'center' : ''} ${isError ? 'error' : ''}`}
                 style={{ background: COLORS[colorCode].hex }}
                 onMouseDown={() => {
                   if (isCenter) return;

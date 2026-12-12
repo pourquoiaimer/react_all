@@ -237,6 +237,26 @@ const EDGE_LABELS = [
   '後-左',
 ];
 
+const POS_NAMES = [
+  '左上角',
+  '上中邊',
+  '右上角',
+  '左中邊',
+  '中心',
+  '右中邊',
+  '左下角',
+  '下中邊',
+  '右下角',
+];
+
+const FACE_SHORT_NAMES = ['頂面', '右面', '前面', '底面', '左面', '後面'];
+
+function formatStickerPos(idx) {
+  const faceIdx = Math.floor(idx / 9);
+  const posIdx = idx % 9;
+  return `${FACE_SHORT_NAMES[faceIdx]}${POS_NAMES[posIdx]}`;
+}
+
 export function validateCube(s, centers = DEFAULT_CENTERS) {
   const counts = { W: 0, Y: 0, G: 0, B: 0, O: 0, R: 0 };
   for (const c of s) counts[c]++;
@@ -245,6 +265,7 @@ export function validateCube(s, centers = DEFAULT_CENTERS) {
       return {
         ok: false,
         msg: `顏色數量錯誤：「${COLORS[k].name}色」目前有 ${v} 格，必須剛好 9 格。`,
+        errorIndices: [],
       };
     }
   }
@@ -269,12 +290,17 @@ export function validateCube(s, centers = DEFAULT_CENTERS) {
   let cornerTwist = 0;
   const cornerPerm = [];
   for (let i = 0; i < 8; i++) {
-    const cols = CORNER_SPECS[i].map((idx) => s[idx]);
+    const idxs = CORNER_SPECS[i];
+    const cols = idxs.map((idx) => s[idx]);
     const colorNames = cols.map((c) => COLORS[c].name).join('、');
+    const detail = idxs
+      .map((idx, j) => `${formatStickerPos(idx)}:${COLORS[cols[j]].name}`)
+      .join('、');
     if (opp[cols[0]] === cols[1] || opp[cols[0]] === cols[2] || opp[cols[1]] === cols[2]) {
       return {
         ok: false,
-        msg: `角塊顏色衝突：「${CORNER_LABELS[i]}」填入了「${colorNames}」，同時出現了對面色（目前方案對面色：${oppText}）。`,
+        msg: `角塊顏色衝突：「${CORNER_LABELS[i]}」填入了「${colorNames}」（${detail}），同時出現了對面色（目前方案對面色：${oppText}）。`,
+        errorIndices: idxs,
       };
     }
     const key = cols.slice().sort().join('');
@@ -282,7 +308,8 @@ export function validateCube(s, centers = DEFAULT_CENTERS) {
     if (id === -1 || cornerPerm.includes(id)) {
       return {
         ok: false,
-        msg: `角塊組合不合法：「${CORNER_LABELS[i]}」填入了「${colorNames}」，請檢查是否填錯或重複。`,
+        msg: `角塊組合不合法：「${CORNER_LABELS[i]}」填入了「${colorNames}」（${detail}），請檢查是否填錯或與其他角塊重複。`,
+        errorIndices: idxs,
       };
     }
     cornerPerm.push(id);
@@ -292,19 +319,25 @@ export function validateCube(s, centers = DEFAULT_CENTERS) {
   if (cornerTwist % 3 !== 0) {
     return {
       ok: false,
-      msg: '角塊扭轉方向不合法：有單一角塊被扭轉了，請檢查角塊貼紙方向。',
+      msg: '角塊扭轉方向不合法：有單一角塊被扭轉了，請檢查角塊貼紙方向（實體魔方需把單一角塊扭回正確方向）。',
+      errorIndices: [],
     };
   }
 
   let edgeFlip = 0;
   const edgePerm = [];
   for (let i = 0; i < 12; i++) {
-    const cols = EDGE_SPECS[i].map((idx) => s[idx]);
+    const idxs = EDGE_SPECS[i];
+    const cols = idxs.map((idx) => s[idx]);
     const colorNames = cols.map((c) => COLORS[c].name).join('、');
+    const detail = idxs
+      .map((idx, j) => `${formatStickerPos(idx)}:${COLORS[cols[j]].name}`)
+      .join('、');
     if (opp[cols[0]] === cols[1]) {
       return {
         ok: false,
-        msg: `邊塊顏色衝突：「${EDGE_LABELS[i]}」填入了「${colorNames}」，出現了互為對面的顏色（目前方案對面色：${oppText}）。`,
+        msg: `邊塊顏色衝突：「${EDGE_LABELS[i]}」填入了「${colorNames}」（${detail}），出現了互為對面的顏色（目前方案對面色：${oppText}）。`,
+        errorIndices: idxs,
       };
     }
     const key = cols.slice().sort().join('');
@@ -312,7 +345,8 @@ export function validateCube(s, centers = DEFAULT_CENTERS) {
     if (id === -1 || edgePerm.includes(id)) {
       return {
         ok: false,
-        msg: `邊塊組合不合法：「${EDGE_LABELS[i]}」填入了「${colorNames}」，請檢查是否填錯或重複。`,
+        msg: `邊塊組合不合法：「${EDGE_LABELS[i]}」填入了「${colorNames}」（${detail}），請檢查是否填錯或與其他邊塊重複。`,
+        errorIndices: idxs,
       };
     }
     edgePerm.push(id);
@@ -323,6 +357,7 @@ export function validateCube(s, centers = DEFAULT_CENTERS) {
     return {
       ok: false,
       msg: '邊塊翻轉方向不合法：有單一邊塊顏色貼反，請檢查邊塊兩側顏色。',
+      errorIndices: [],
     };
   }
 
@@ -340,11 +375,12 @@ export function validateCube(s, centers = DEFAULT_CENTERS) {
   if (inv % 2 !== 0) {
     return {
       ok: false,
-      msg: '方塊置換奇偶性錯誤：有兩個角塊或兩個邊塊位置互換了，請重新核對。',
+      msg: '方塊置換奇偶性錯誤：有兩個角塊或兩個邊塊位置互換了，請重新核對或把那兩塊對調。',
+      errorIndices: [],
     };
   }
 
-  return { ok: true, msg: '六面顏色檢查通過！方塊狀態 100% 合法。' };
+  return { ok: true, msg: '六面顏色檢查通過！方塊狀態 100% 合法。', errorIndices: [] };
 }
 
 function simplifyMoves(raw) {
@@ -648,14 +684,23 @@ export function solveLBL(startState) {
   return stages;
 }
 
-export function getCubieStickers(state, x, y, z) {
+export function getCubieStickerIndices(x, y, z) {
   const res = {};
-  if (y === 1) res.U = state[(z + 1) * 3 + (x + 1)];
-  if (y === -1) res.D = state[27 + (1 - z) * 3 + (x + 1)];
-  if (z === 1) res.F = state[18 + (1 - y) * 3 + (x + 1)];
-  if (z === -1) res.B = state[45 + (1 - y) * 3 + (1 - x)];
-  if (x === 1) res.R = state[9 + (1 - y) * 3 + (1 - z)];
-  if (x === -1) res.L = state[36 + (1 - y) * 3 + (z + 1)];
+  if (y === 1) res.U = (z + 1) * 3 + (x + 1);
+  if (y === -1) res.D = 27 + (1 - z) * 3 + (x + 1);
+  if (z === 1) res.F = 18 + (1 - y) * 3 + (x + 1);
+  if (z === -1) res.B = 45 + (1 - y) * 3 + (1 - x);
+  if (x === 1) res.R = 9 + (1 - y) * 3 + (1 - z);
+  if (x === -1) res.L = 36 + (1 - y) * 3 + (z + 1);
+  return res;
+}
+
+export function getCubieStickers(state, x, y, z) {
+  const indices = getCubieStickerIndices(x, y, z);
+  const res = {};
+  for (const [k, idx] of Object.entries(indices)) {
+    res[k] = state[idx];
+  }
   return res;
 }
 
