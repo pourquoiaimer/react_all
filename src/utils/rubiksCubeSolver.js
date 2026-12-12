@@ -317,10 +317,14 @@ export function validateCube(s, centers = DEFAULT_CENTERS) {
     cornerTwist += udIdx;
   }
   if (cornerTwist % 3 !== 0) {
+    const idxs = CORNER_SPECS[0];
+    const detail = idxs
+      .map((idx) => `${formatStickerPos(idx)}:${COLORS[s[idx]].name}`)
+      .join('、');
     return {
       ok: false,
-      msg: '角塊扭轉方向不合法：有單一角塊被扭轉了，請檢查角塊貼紙方向（實體魔方需把單一角塊扭回正確方向）。',
-      errorIndices: [],
+      msg: `角塊扭轉方向不合法：有單一角塊被扭轉了。可將任意一顆角塊扭轉 120°，例如標示的「${CORNER_LABELS[0]}」（${detail}）順／逆時針輪換三格。`,
+      errorIndices: idxs,
     };
   }
 
@@ -354,10 +358,12 @@ export function validateCube(s, centers = DEFAULT_CENTERS) {
     if (cols[0] !== refPrimary) edgeFlip++;
   }
   if (edgeFlip % 2 !== 0) {
+    const idxs = EDGE_SPECS[0];
+    const [a, b] = idxs;
     return {
       ok: false,
-      msg: '邊塊翻轉方向不合法：有單一邊塊顏色貼反，請檢查邊塊兩側顏色。',
-      errorIndices: [],
+      msg: `邊塊翻轉方向不合法：有單一邊塊顏色貼反。可將任意一顆邊塊的兩面互換，例如將標示的「${EDGE_LABELS[0]}」對調：${formatStickerPos(a)}(${COLORS[s[a]].name}) ↔ ${formatStickerPos(b)}(${COLORS[s[b]].name})。`,
+      errorIndices: idxs,
     };
   }
 
@@ -373,10 +379,12 @@ export function validateCube(s, centers = DEFAULT_CENTERS) {
     }
   }
   if (inv % 2 !== 0) {
+    const [a1, a2] = EDGE_SPECS[0];
+    const [b1, b2] = EDGE_SPECS[1];
     return {
       ok: false,
-      msg: '方塊置換奇偶性錯誤：有兩個角塊或兩個邊塊位置互換了，請重新核對或把那兩塊對調。',
-      errorIndices: [],
+      msg: `方塊置換奇偶性錯誤：有兩個角塊或兩個邊塊位置互換了。可將標示的「${EDGE_LABELS[0]}」與「${EDGE_LABELS[1]}」整顆對調：${formatStickerPos(a1)}(${COLORS[s[a1]].name}) ↔ ${formatStickerPos(b1)}(${COLORS[s[b1]].name})，以及 ${formatStickerPos(a2)}(${COLORS[s[a2]].name}) ↔ ${formatStickerPos(b2)}(${COLORS[s[b2]].name})。`,
+      errorIndices: [a1, a2, b1, b2],
     };
   }
 
