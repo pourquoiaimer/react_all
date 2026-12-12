@@ -82,6 +82,41 @@
   border-color: var(--rc-accent);
 }
 
+.rc-solver-toggle {
+  display: inline-flex;
+  background: #0f172a;
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid #475569;
+  gap: 3px;
+}
+
+.rc-solver-btn {
+  background: transparent;
+  color: var(--rc-muted);
+  border: none;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.rc-solver-btn:hover:not(:disabled) {
+  color: #fff;
+}
+
+.rc-solver-btn.active {
+  background: #ca8a04;
+  color: #0f172a;
+}
+
+.rc-solver-btn:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
 /* 存檔與狀態代碼列 */
 .rc-save-bar {
   display: flex;

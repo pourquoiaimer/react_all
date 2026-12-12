@@ -1,3 +1,5 @@
+import Cube from 'cubejs';
+
 // 奇藝標準配色：白頂黃底、綠前藍後、橘左紅右
 export const COLORS = {
   W: { name: '白', hex: '#f8fafc' },
@@ -462,6 +464,12 @@ export function solveLBL(startState) {
   }
 
   for (let k = 0; k < 4; k++) {
+    const allCrossDone =
+      temp[28] === 'W' && temp[25] === temp[22] &&
+      temp[32] === 'W' && temp[16] === temp[13] &&
+      temp[34] === 'W' && temp[52] === temp[49] &&
+      temp[30] === 'W' && temp[43] === temp[40];
+    if (allCrossDone) break;
     for (let u = 0; u < 4; u++) {
       if (temp[7] === 'W' && temp[19] === temp[22]) {
         temp = applyMove(temp, 'F2');
@@ -471,12 +479,14 @@ export function solveLBL(startState) {
       temp = applyMove(temp, 'U');
       step1Moves.push('U');
     }
-    temp = applyMove(temp, 'y');
-    step1Moves.push('y');
+    if (k < 3) {
+      temp = applyMove(temp, 'y');
+      step1Moves.push('y');
+    }
   }
   pushStage('第一關：底部白色十字（白色小花降落）', step1Moves);
 
-  // 階段 2：第一層四個白色角塊
+  // 階段 2：第一層四個白色角塊（依白色朝向選擇最短插入）
   const step2Moves = [];
   temp = cloneState(s);
   for (let c = 0; c < 4; c++) {
@@ -508,6 +518,19 @@ export function solveLBL(startState) {
         temp = applyMove(temp, 'U');
         step2Moves.push('U');
       }
+      if (temp[9] === 'W') {
+        const alg = ['R', 'U', "R'", "U'"];
+        temp = applySequence(temp, alg);
+        step2Moves.push(...alg);
+      } else if (temp[20] === 'W') {
+        const alg = ['U', 'R', "U'", "R'"];
+        temp = applySequence(temp, alg);
+        step2Moves.push(...alg);
+      } else if (temp[8] === 'W') {
+        const alg = ['R', 'U2', "R'", "U'", 'R', 'U', "R'"];
+        temp = applySequence(temp, alg);
+        step2Moves.push(...alg);
+      }
       let guard = 0;
       while (!isSolvedDRF() && guard++ < 6) {
         const alg = ['R', 'U', "R'", "U'"];
@@ -515,8 +538,10 @@ export function solveLBL(startState) {
         step2Moves.push(...alg);
       }
     }
-    temp = applyMove(temp, 'y');
-    step2Moves.push('y');
+    if (c < 3) {
+      temp = applyMove(temp, 'y');
+      step2Moves.push('y');
+    }
   }
   pushStage('第二關：復原第一層（白色四個角塊）', step2Moves);
 
@@ -602,19 +627,32 @@ export function solveLBL(startState) {
   }
   pushStage('第四關：頂層黃色十字', step4Moves);
 
-  // 階段 5：頂面全黃（小魚口訣）
+  // 階段 5：頂面全黃（小魚 / 反向小魚口訣）
   const step5Moves = [];
   temp = cloneState(s);
   const SUNE_ALG = ['R', 'U', "R'", 'U', 'R', 'U2', "R'"];
+  const ANTISUNE_ALG = ['R', 'U2', "R'", "U'", 'R', "U'", "R'"];
   for (let g = 0; g < 6; g++) {
     const yCorners = [0, 2, 6, 8].filter((i) => temp[i] === 'Y').length;
     if (yCorners === 4) break;
     if (yCorners === 1) {
+      let useAnti = false;
       for (let u = 0; u < 4 && temp[6] !== 'Y'; u++) {
         temp = applyMove(temp, 'U');
         step5Moves.push('U');
       }
-    } else if (yCorners === 0) {
+      if (temp[20] !== 'Y') {
+        useAnti = true;
+        // 反向小魚需要黃角在 UBR (2) 位置
+        temp = applyMove(temp, 'U2');
+        step5Moves.push('U2');
+      }
+      const alg = useAnti ? ANTISUNE_ALG : SUNE_ALG;
+      temp = applySequence(temp, alg);
+      step5Moves.push(...alg);
+      continue;
+    }
+    if (yCorners === 0) {
       for (let u = 0; u < 4 && temp[36] !== 'Y'; u++) {
         temp = applyMove(temp, 'U');
         step5Moves.push('U');
@@ -657,17 +695,19 @@ export function solveLBL(startState) {
   }
   pushStage('第六關：頂層四個角塊歸位（找眼睛）', step6Moves);
 
-  // 階段 7：頂層四個邊塊歸位（最後一關）
+  // 階段 7：頂層四個邊塊歸位（最後一關，自動擇優 Ua / Ub）
   const step7Moves = [];
   temp = cloneState(s);
-  const PLL_EDGE = ['R', "U'", 'R', 'U', 'R', 'U', 'R', "U'", "R'", "U'", 'R2'];
+  const PLL_UA = ['R', "U'", 'R', 'U', 'R', 'U', 'R', "U'", "R'", "U'", 'R2'];
+  const PLL_UB = ['R2', 'U', 'R', 'U', "R'", "U'", "R'", "U'", "R'", 'U', "R'"];
+  const isAllBars = (st) =>
+    st[18] === st[19] && st[19] === st[20] &&
+    st[9] === st[10] && st[10] === st[11] &&
+    st[45] === st[46] && st[46] === st[47] &&
+    st[36] === st[37] && st[37] === st[38];
+
   for (let g = 0; g < 3; g++) {
-    const allBars =
-      temp[18] === temp[19] && temp[19] === temp[20] &&
-      temp[9] === temp[10] && temp[10] === temp[11] &&
-      temp[45] === temp[46] && temp[46] === temp[47] &&
-      temp[36] === temp[37] && temp[37] === temp[38];
-    if (allBars) break;
+    if (isAllBars(temp)) break;
 
     const anyBar =
       (temp[18] === temp[19] && temp[19] === temp[20]) ||
@@ -679,9 +719,20 @@ export function solveLBL(startState) {
         temp = applyMove(temp, 'U');
         step7Moves.push('U');
       }
+      if (isAllBars(applySequence(temp, PLL_UA))) {
+        temp = applySequence(temp, PLL_UA);
+        step7Moves.push(...PLL_UA);
+      } else if (isAllBars(applySequence(temp, PLL_UB))) {
+        temp = applySequence(temp, PLL_UB);
+        step7Moves.push(...PLL_UB);
+      } else {
+        temp = applySequence(temp, PLL_UA);
+        step7Moves.push(...PLL_UA);
+      }
+    } else {
+      temp = applySequence(temp, PLL_UA);
+      step7Moves.push(...PLL_UA);
     }
-    temp = applySequence(temp, PLL_EDGE);
-    step7Moves.push(...PLL_EDGE);
   }
   for (let u = 0; u < 4 && temp[19] !== temp[22]; u++) {
     temp = applyMove(temp, 'U');
@@ -690,6 +741,42 @@ export function solveLBL(startState) {
   pushStage('第七關：頂層四個邊塊歸位（最後一關！）', step7Moves);
 
   return stages;
+}
+
+let fastSolverInitialized = false;
+
+export function isFastSolverReady() {
+  return fastSolverInitialized;
+}
+
+export function initFastSolver() {
+  if (!fastSolverInitialized) {
+    Cube.initSolver();
+    fastSolverInitialized = true;
+  }
+}
+
+export function solveFast(startState, centers = DEFAULT_CENTERS) {
+  if (isSolvedFaces(startState)) return [];
+  initFastSolver();
+  const colorToFace = {
+    [centers.U]: 'U',
+    [centers.R]: 'R',
+    [centers.F]: 'F',
+    [centers.D]: 'D',
+    [centers.L]: 'L',
+    [centers.B]: 'B',
+  };
+  const faceletStr = startState.map((c) => colorToFace[c]).join('');
+  const sol = Cube.fromString(faceletStr).solve().trim();
+  const moves = sol ? sol.split(/\s+/).filter(Boolean) : [];
+  if (moves.length === 0) return [];
+  return [
+    {
+      title: `快速最短步數解法（Kociemba・共 ${moves.length} 步）`,
+      moves,
+    },
+  ];
 }
 
 export function getCubieStickerIndices(x, y, z) {

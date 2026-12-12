@@ -10,6 +10,8 @@ import {
   applySequence,
   validateCube,
   solveLBL,
+  solveFast,
+  isFastSolverReady,
   getCubieStickerIndices,
   getMoveTransform,
   encodeCubeStateCode,
@@ -47,6 +49,17 @@ function rotZ(p, a) {
 const DEFAULT_SCRAMBLE = ['R', 'U', "F'", 'L', 'U2', "R'", 'F', "U'"];
 const SCHEME_STORAGE_KEY = 'rc_color_scheme';
 const STATE_STORAGE_KEY = 'rc_saved_state';
+const SOLVER_MODE_KEY = 'rc_solver_mode';
+
+function getInitialSolverMode() {
+  try {
+    const saved = localStorage.getItem(SOLVER_MODE_KEY);
+    if (saved === 'fast' || saved === 'lbl') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'fast';
+}
 
 function getInitialSchemeId() {
   try {
@@ -97,6 +110,8 @@ export default function RubiksCubeSolver() {
   const faceMeta = useMemo(() => getFaceMeta(centers), [centers]);
 
   const [mode, setMode] = useState(initialSession.mode); // 'demo' | 'edit'
+  const [solverMode, setSolverMode] = useState(getInitialSolverMode); // 'fast' | 'lbl'
+  const [isSolvingFast, setIsSolvingFast] = useState(false);
   const [initialCube, setInitialCube] = useState(initialSession.cube);
   const [selectedColor, setSelectedColor] = useState('W');
   const [stages, setStages] = useState([]);
@@ -145,17 +160,37 @@ export default function RubiksCubeSolver() {
     return { flatMoves: moves, stepStates: states };
   }, [initialCube, stages]);
 
+  const runSolver = useCallback((targetCube, targetCenters, targetSolverMode) => {
+    if (targetSolverMode === 'fast') {
+      return solveFast(targetCube, targetCenters);
+    }
+    return solveLBL(targetCube);
+  }, []);
+
   // 初次載入自動計算示範或存檔解法
   useEffect(() => {
     const check = validateCube(initialCube, centers);
-    if (check.ok) {
-      const initStages = solveLBL(initialCube);
-      setStages(initStages);
-      const total = initStages.reduce((acc, st) => acc + st.moves.length, 0);
-      const clamped = Math.min(initialSession.currentStep, total);
-      setCurrentStep(clamped);
-      animRef.current.currentStep = clamped;
+    if (!check.ok) return;
+    if (solverMode === 'fast' && !isFastSolverReady()) {
+      setIsSolvingFast(true);
+      const timer = setTimeout(() => {
+        const initStages = solveFast(initialCube, centers);
+        setStages(initStages);
+        const total = initStages.reduce((acc, st) => acc + st.moves.length, 0);
+        const clamped = Math.min(initialSession.currentStep, total);
+        setCurrentStep(clamped);
+        animRef.current.currentStep = clamped;
+        setIsSolvingFast(false);
+      }, 30);
+      return () => clearTimeout(timer);
     }
+    const initStages = runSolver(initialCube, centers, solverMode);
+    setStages(initStages);
+    const total = initStages.reduce((acc, st) => acc + st.moves.length, 0);
+    const clamped = Math.min(initialSession.currentStep, total);
+    setCurrentStep(clamped);
+    animRef.current.currentStep = clamped;
+    return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -239,7 +274,7 @@ export default function RubiksCubeSolver() {
   }, [mode, flatMoves.length]);
 
   const computeAndSolve = useCallback(
-    (targetCube, switchToDemo = false, targetCenters = centers) => {
+    (targetCube, switchToDemo = false, targetCenters = centers, targetSolverMode = solverMode) => {
       const check = validateCube(targetCube, targetCenters);
       if (!check.ok) {
         setStages([]);
@@ -249,16 +284,37 @@ export default function RubiksCubeSolver() {
         setIsPlaying(false);
         return;
       }
-      const nextStages = solveLBL(targetCube);
-      setStages(nextStages);
       setCurrentStep(0);
       animRef.current.currentStep = 0;
       animRef.current.progress = 0;
       setIsPlaying(false);
+      if (targetSolverMode === 'fast' && !isFastSolverReady()) {
+        setIsSolvingFast(true);
+        setTimeout(() => {
+          const nextStages = solveFast(targetCube, targetCenters);
+          setStages(nextStages);
+          setIsSolvingFast(false);
+          if (switchToDemo) setMode('demo');
+        }, 30);
+        return;
+      }
+      const nextStages = runSolver(targetCube, targetCenters, targetSolverMode);
+      setStages(nextStages);
       if (switchToDemo) setMode('demo');
     },
-    [centers]
+    [centers, solverMode, runSolver]
   );
+
+  const handleSolverModeChange = (nextMode) => {
+    if (nextMode === solverMode) return;
+    setSolverMode(nextMode);
+    try {
+      localStorage.setItem(SOLVER_MODE_KEY, nextMode);
+    } catch {
+      // ignore storage errors
+    }
+    computeAndSolve(initialCube, false, centers, nextMode);
+  };
 
   const handleSchemeChange = (nextId) => {
     const nextScheme = COLOR_SCHEMES[nextId];
@@ -577,14 +633,24 @@ export default function RubiksCubeSolver() {
 
     const check = validateCube(decoded.cube, targetScheme.centers);
     if (check.ok) {
-      const nextStages = solveLBL(decoded.cube);
-      const total = nextStages.reduce((acc, st) => acc + st.moves.length, 0);
-      const clampedStep = Math.min(decoded.currentStep, total);
-      setStages(nextStages);
-      setCurrentStep(clampedStep);
-      animRef.current.currentStep = clampedStep;
-      setMode('demo');
-      showSaveFeedback(true, `✅ 已載入狀態並跳至第 ${clampedStep} / ${total} 步！`);
+      const applyImported = (nextStages) => {
+        const total = nextStages.reduce((acc, st) => acc + st.moves.length, 0);
+        const clampedStep = Math.min(decoded.currentStep, total);
+        setStages(nextStages);
+        setCurrentStep(clampedStep);
+        animRef.current.currentStep = clampedStep;
+        setMode('demo');
+        showSaveFeedback(true, `✅ 已載入狀態並跳至第 ${clampedStep} / ${total} 步！`);
+      };
+      if (solverMode === 'fast' && !isFastSolverReady()) {
+        setIsSolvingFast(true);
+        setTimeout(() => {
+          applyImported(solveFast(decoded.cube, targetScheme.centers));
+          setIsSolvingFast(false);
+        }, 30);
+      } else {
+        applyImported(runSolver(decoded.cube, targetScheme.centers, solverMode));
+      }
     } else {
       setStages([]);
       setCurrentStep(0);
@@ -671,6 +737,24 @@ export default function RubiksCubeSolver() {
                 </option>
               ))}
             </select>
+            <div className="rc-solver-toggle" role="group" aria-label="求解演算法模式">
+              <button
+                type="button"
+                className={`rc-solver-btn ${solverMode === 'fast' ? 'active' : ''}`}
+                disabled={isSolvingFast}
+                onClick={() => handleSolverModeChange('fast')}
+              >
+                {isSolvingFast && solverMode === 'fast' ? '⏳ 計算中...' : '⚡ 快速最短 (~20步)'}
+              </button>
+              <button
+                type="button"
+                className={`rc-solver-btn ${solverMode === 'lbl' ? 'active' : ''}`}
+                disabled={isSolvingFast}
+                onClick={() => handleSolverModeChange('lbl')}
+              >
+                🧩 兒童教學 (7關)
+              </button>
+            </div>
           </div>
         </div>
         <div className="rc-header-actions">
