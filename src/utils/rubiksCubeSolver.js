@@ -196,6 +196,17 @@ const CORNER_SPECS = [
   [35, 17, 51], // DRB
 ];
 
+const CORNER_LABELS = [
+  '頂-右-前',
+  '頂-前-左',
+  '頂-左-後',
+  '頂-後-右',
+  '底-前-右',
+  '底-左-前',
+  '底-後-左',
+  '底-右-後',
+];
+
 const EDGE_SPECS = [
   [7, 19],  // UF
   [5, 10],  // UR
@@ -209,6 +220,21 @@ const EDGE_SPECS = [
   [21, 41], // FL
   [48, 14], // BR
   [50, 39], // BL
+];
+
+const EDGE_LABELS = [
+  '頂-前',
+  '頂-右',
+  '頂-後',
+  '頂-左',
+  '底-前',
+  '底-右',
+  '底-後',
+  '底-左',
+  '前-右',
+  '前-左',
+  '後-右',
+  '後-左',
 ];
 
 export function validateCube(s, centers = DEFAULT_CENTERS) {
@@ -231,6 +257,7 @@ export function validateCube(s, centers = DEFAULT_CENTERS) {
     [centers.L]: centers.R,
     [centers.R]: centers.L,
   };
+  const oppText = `${COLORS[centers.U].name}與${COLORS[centers.D].name}、${COLORS[centers.F].name}與${COLORS[centers.B].name}、${COLORS[centers.L].name}與${COLORS[centers.R].name}`;
   const refSolved = createSolvedState(centers);
   const solvedCorners = CORNER_SPECS.map((idx) =>
     idx.map((i) => refSolved[i]).sort().join('')
@@ -243,10 +270,11 @@ export function validateCube(s, centers = DEFAULT_CENTERS) {
   const cornerPerm = [];
   for (let i = 0; i < 8; i++) {
     const cols = CORNER_SPECS[i].map((idx) => s[idx]);
+    const colorNames = cols.map((c) => COLORS[c].name).join('、');
     if (opp[cols[0]] === cols[1] || opp[cols[0]] === cols[2] || opp[cols[1]] === cols[2]) {
       return {
         ok: false,
-        msg: `角塊顏色衝突：第 ${i + 1} 個角塊同時出現了對面色（如白與黃、綠與藍、紅與橘）。`,
+        msg: `角塊顏色衝突：「${CORNER_LABELS[i]}」填入了「${colorNames}」，同時出現了對面色（目前方案對面色：${oppText}）。`,
       };
     }
     const key = cols.slice().sort().join('');
@@ -254,7 +282,7 @@ export function validateCube(s, centers = DEFAULT_CENTERS) {
     if (id === -1 || cornerPerm.includes(id)) {
       return {
         ok: false,
-        msg: `角塊組合不合法：請檢查第 ${i + 1} 個角塊的三個顏色是否填錯或重複。`,
+        msg: `角塊組合不合法：「${CORNER_LABELS[i]}」填入了「${colorNames}」，請檢查是否填錯或重複。`,
       };
     }
     cornerPerm.push(id);
@@ -272,10 +300,11 @@ export function validateCube(s, centers = DEFAULT_CENTERS) {
   const edgePerm = [];
   for (let i = 0; i < 12; i++) {
     const cols = EDGE_SPECS[i].map((idx) => s[idx]);
+    const colorNames = cols.map((c) => COLORS[c].name).join('、');
     if (opp[cols[0]] === cols[1]) {
       return {
         ok: false,
-        msg: `邊塊顏色衝突：第 ${i + 1} 個邊塊出現了互為對面的顏色。`,
+        msg: `邊塊顏色衝突：「${EDGE_LABELS[i]}」填入了「${colorNames}」，出現了互為對面的顏色（目前方案對面色：${oppText}）。`,
       };
     }
     const key = cols.slice().sort().join('');
@@ -283,7 +312,7 @@ export function validateCube(s, centers = DEFAULT_CENTERS) {
     if (id === -1 || edgePerm.includes(id)) {
       return {
         ok: false,
-        msg: `邊塊組合不合法：請檢查第 ${i + 1} 個邊塊的兩個顏色是否填錯或重複。`,
+        msg: `邊塊組合不合法：「${EDGE_LABELS[i]}」填入了「${colorNames}」，請檢查是否填錯或重複。`,
       };
     }
     edgePerm.push(id);
